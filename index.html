@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#14171a">
+<meta name="modo" content="telefono"><link rel="manifest" href="app.webmanifest"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"><title>Editor GT-100</title><link rel="icon" href="icono.svg"><link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header>
+  <button id="open" class="preset" aria-haspopup="dialog"><span id="slot"></span><strong id="name">Cargando...</strong><span id="dirty" hidden>sin guardar</span></button>
+  <div class="tools">
+    <button id="undo" class="icon" aria-label="Deshacer" title="Deshacer"></button><button id="redo" class="icon" aria-label="Rehacer" title="Rehacer"></button>
+    <button id="menu" class="icon" aria-label="Más opciones" title="Más opciones" aria-haspopup="menu"></button>
+  </div>
+  <div class="go">
+    <button id="link" hidden>Conectar</button>
+    <label class="switch" id="livebox" hidden><input type="checkbox" id="live"><span class="track"></span>En vivo</label>
+    <button id="back" hidden>Volver a lo que sonaba</button>
+    <button id="test">Probar</button><button id="write" class="main">WRITE</button>
+  </div>
+</header>
+<p id="status" role="status"></p>
+<section id="chain" aria-label="Cadena de efectos"></section>
+<main id="panel"></main>
+<dialog id="dialog"></dialog><div id="pop" hidden></div><div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
