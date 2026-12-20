@@ -31,7 +31,9 @@ export class Bluetooth {
   onmessage = () => {}; onclose = () => {}; kind = 'Bluetooth'; packets = 0; notes = [];
   static available = () => !!navigator.bluetooth;
   /** `all`: muestra todo lo que haya cerca, por si el transmisor no se anuncia como MIDI. */
-  static async choose(all = false) { return Bluetooth.from(await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERVICE] } : { filters: [{ services: [SERVICE] }] })); }
+  static async choose(all = false, name = '') { return Bluetooth.from(await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERVICE] } : { filters: [{ services: [SERVICE] }, ...(name ? [{ name }] : [])], optionalServices: [SERVICE] })); }
+  /** Un aparato recordado solo se puede conectar después de oírlo cerca. */
+  static async near(d, ms = 12000) { if (!d.watchAdvertisements) return; const stop = new AbortController(); try { await limit(new Promise((ok, no) => { d.addEventListener('advertisementreceived', ok, { once: true }); d.watchAdvertisements({ signal: stop.signal }).catch(no); }), ms, 'La búsqueda'); } catch {} finally { stop.abort(); } }
   static from(device) { const t = new Bluetooth(); t.device = device; t.name = t.device.name || 'MIDI Bluetooth'; t.device.addEventListener('gattserverdisconnected', () => t.onclose()); return t; }
   /** Si algo falla no corta la conexión: cortar a mitad de la vinculación la cancela. */
   async open() {

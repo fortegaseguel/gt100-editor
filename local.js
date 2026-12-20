@@ -15,7 +15,7 @@ export async function table() { const t = await (await fetch('tabla.json')).json
 export function state() { return { connected: !!link, joining: phase, via: link?.name ?? '', error: error || 'Pulsa Conectar para usar la pedalera.', current: pedal.current.trimEnd(), sound: pedal.sound, place: found, readOnly: false, demo, names: Object.keys(names).length, scanning, canUndo: !!pedal.before, job: job && { ...job }, profile: profile?.summary ?? '', link: link?.kind }; }
 
 // ---- conexión
-let joining = null, phase = '', last = null;
+let joining = null, phase = '', last = null, cut = false;
 const pause = ms => new Promise(r => setTimeout(r, ms)), CHECK = ' Revisa: la GT-100 encendida, sin cable USB o con MIDI IN SELECT en MIDI, y el transmisor en MIDI IN y MIDI OUT.';
 /** Insiste hasta que conteste la pedalera. La primera vuelta es larga: puede haber una solicitud de vinculación en pantalla. */
 async function join(l, rounds, say = () => {}) {
@@ -35,7 +35,7 @@ export const pace = x => Object.assign(join, x);
 function cancel() { const l = joining; if (!l) return; l.cancelled = true; joining = null; phase = ''; error = ''; pedal.detach(); l.close(); }
 /** Al abrir: si este Chrome recuerda el transmisor, conecta solo. Si no, hay que tocar Conectar. */
 export async function auto() {
-  try { const name = recall('ultimo', null), ds = name ? await navigator.bluetooth?.getDevices?.() : null, d = ds?.find(x => x.name === name); if (d && !link && !joining) await connect(Bluetooth.from(d), undefined, 1); } catch { error = ''; }
+  try { const name = recall('ultimo', null), ds = name ? await navigator.bluetooth?.getDevices?.() : null, d = ds?.find(x => x.name === name); if (d && !link && !joining) { await Bluetooth.near(d); if (!link && !joining) await connect(Bluetooth.from(d), undefined, 2); } } catch { error = ''; }
 }
 export async function connect(made, say, rounds = 3) {
   const l = await made; l.cancelled = false; link = null; if (l instanceof Bluetooth) { last = l; l.notes = []; l.packets = 0; l.opened = false; } error = ''; const heard = pedal.heard;
@@ -44,22 +44,26 @@ export async function connect(made, say, rounds = 3) {
     error = stopped ? '' : l instanceof Bluetooth && !l.opened ? `No se pudo completar la conexión con ${l.name}. Apágalo y enciéndelo, y prueba de nuevo.` : pedal.heard > heard ? `${l.name} recibe datos de la GT-100, pero no su respuesta completa. Acércate y prueba de nuevo.` : l.packets ? `${l.name} conectó y recibe MIDI, pero la GT-100 no contesta lo que le pregunto. Revisa el lado de MIDI IN y que MIDI IN SELECT esté en MIDI.` : `${l.name} conectó, pero la GT-100 no contesta.` + CHECK;
     throw Object.assign(new Error(error || 'Conexión cancelada.'), { detail: l instanceof Bluetooth && !stopped ? `paquetes ${l.packets}, SysEx ${pedal.heard - heard}${l.c ? ', canal ' + ['read', 'write', 'writeWithoutResponse', 'notify'].filter(k => l.c.properties[k]).join('/') : ''}${l.notes.length ? ', ' + [...new Set(l.notes)].join('; ') : ''}` : '' });
   }
-  link = l; if (l instanceof Bluetooth) keep('ultimo', l.name); toast('Conectado a ' + l.name + '. Leyendo lo que suena...'); navigator.wakeLock?.request('screen').catch(() => {}); navigator.storage?.persist?.(); scan(); return l.name;
+  link = l; cut = false; if (l instanceof Bluetooth) keep('ultimo', l.name); toast('Conectado a ' + l.name + '. Leyendo lo que suena...'); navigator.wakeLock?.request('screen').catch(() => {}); navigator.storage?.persist?.(); scan(); return l.name;
 }
 async function lost(l) {
   if (joining) return;       // ya se está conectando: no abrir otra conexión en paralelo
   link = null; found = null; if (!(l instanceof Bluetooth)) { error = 'Se desconectó la pedalera.'; return; }
-  error = 'Se cortó la conexión.'; const before = pedal.before; let ok = false; try { await pause(join.rest); if (joining || link) return; ok = await join(l, 4); } catch {}
+  cut = true; error = 'Se cortó la conexión.'; const before = pedal.before; let ok = false; try { await pause(join.rest); if (joining || link) return; ok = await join(l, 8); } catch {}
   if (ok) { link = l; pedal.before = before; error = ''; toast('Conexión recuperada.'); } else if (!joining && !link) { pedal.detach(); l.close(); error = 'Se cortó la conexión. Pulsa Conectar.'; }
 }
+/** Al volver a la app después de un corte, lo intenta de nuevo sin preguntar. */
+globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden && cut && last && !link && !joining) connect(last, undefined, 2).catch(() => {}); });
 export function connectDialog() {
   if (joining) cancel();
-  if (link) { const d = dialog(`<h2>Conectado</h2><p>${esc(link.name)}</p><div class="form end"><button data-close>Cerrar</button><button id="off">Desconectar</button></div>`); $('#off').onclick = () => { pedal.detach(); link = null; demo = false; found = null; error = ''; d.close(); }; return; }
+  if (link) { const d = dialog(`<h2>Conectado</h2><p>${esc(link.name)}</p><div class="form end"><button data-close>Cerrar</button><button id="off">Desconectar</button></div>`); $('#off').onclick = () => { cut = false; pedal.detach(); link = null; demo = false; found = null; error = ''; d.close(); }; return; }
   const bt = Bluetooth.available(), d = dialog(`<h2>Conectar la pedalera</h2><ol class="steps"><li>Apaga el controlador MIDI y cierra QSuite, para que el transmisor quede libre.</li><li>Conéctalo desde aquí, no desde los ajustes del teléfono. Si Android pide vincularlo, acepta y espera.</li><li>Enciende la GT-100. El transmisor va en su MIDI IN y su MIDI OUT.</li><li>Quita el cable USB de la pedalera, o deja MIDI IN SELECT en MIDI.</li></ol>
     <div class="list"><button class="main" id="cagain" hidden></button><button class="main" id="cbt" ${bt ? '' : 'disabled'}>Buscar por Bluetooth</button>${bt ? '<button id="call">Ver todos los aparatos</button>' : '<p class="note">Este navegador no permite Bluetooth. Abre la app en Chrome.</p>'}${Ports.available() ? '<button id="cusb">Cable USB o puerto MIDI</button>' : ''}<button id="cdemo">Probar sin pedalera</button><button data-close>Cancelar</button></div><p id="cmsg" class="warn" role="status" hidden></p><p id="cdet" class="note" hidden></p>`);
   d.addEventListener('close', cancel, { once: true }); const again = () => { const b = $('#cagain'); if (!b || !last) return; b.hidden = false; b.textContent = 'Reintentar con ' + last.name; $('#cbt').classList.remove('main'); }; again(); if ($('#cagain')) $('#cagain').onclick = () => { demo = false; go(() => last); };
   const go = async made => { const m = $('#cmsg'); const det = $('#cdet'); d.querySelectorAll('button:not([data-close])').forEach(b => b.disabled = true); if (det) det.hidden = true; m.hidden = false; m.textContent = 'Conectando...'; try { await connect(made(), t => { m.textContent = t; }); d.close(); } catch (e) { if (!m.isConnected) return; if (det && e.detail) { det.hidden = false; det.textContent = 'Detalle técnico: ' + e.detail; } again(); m.textContent = e.name === 'NotFoundError' ? 'No elegiste ningún transmisor. ¿No aparecía? Olvídalo en los ajustes de Bluetooth del teléfono, desenchúfalo y enchúfalo, y prueba «Ver todos los aparatos».' : e.name === 'NetworkError' ? 'No se pudo conectar. ¿Sigue usándolo el controlador u otra app?' : e.message; d.querySelectorAll('button').forEach(b => b.disabled = false); if ($('#cbt')) $('#cbt').disabled = !bt; } };
   $('#cbt').onclick = () => { demo = false; go(() => Bluetooth.choose()); }; if ($('#call')) $('#call').onclick = () => { demo = false; go(() => Bluetooth.choose(true)); }; $('#cdemo').onclick = () => { go(async () => { const { Demo } = await import('./demo.js'); demo = true; return new Demo(T); }); };
+  // Ya lo usaste antes: directo a Reintentar o a la lista de Chrome, sin más pasos.
+  const name = recall('ultimo', null); if (bt && name) { demo = false; go(() => last ?? Bluetooth.choose(false, name)); }
   if ($('#cusb')) $('#cusb').onclick = async () => { demo = false; const m = $('#cmsg'); try { const ps = await Ports.list(); if (!ps.length) throw new Error('No veo ningún puerto MIDI.'); if (ps.length === 1) return go(() => Ports.use(ps[0])); d.innerHTML = `<h2>Elige el puerto</h2><div class="list">${ps.map((p, i) => `<button data-i="${i}">${esc(p.out.name)}</button>`).join('')}</div><p id="cmsg" class="warn" hidden></p>`; d.querySelectorAll('[data-i]').forEach(b => b.onclick = () => go(() => Ports.use(ps[b.dataset.i]))); } catch (e) { m.hidden = false; m.textContent = e.message; } };
 }
 /** Nombres de tus 200 patches, de a poco, sin estorbar a lo demás. Los de fábrica ya vienen en la app. */

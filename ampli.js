@@ -1,9 +1,10 @@
 // El ampli como un solo bloque con canales A y B: a mano, o calcado de una captura NAM.
-import { $, S, T, LOCAL, FILES, get, word, edit, esc, api, attempt, toast, toHex, replace, changed, fromHex } from './nucleo.js';
+import { $, S, T, LOCAL, FILES, get, word, edit, esc, api, attempt, toast, toHex, replace, changed, fromHex, isDirty, alike } from './nucleo.js';
 import { icon } from './iconos.js';
 import { control } from './controles.js';
 import { usedSides } from './cadena.js';
 import { movers } from './panel.js';
+import { Ear, available } from './oido.js';
 import { drawChart, boosted } from './curvas.js';
 
 let tab = 'manual', files = null, form = { key: '', dest: 'ANY', eq: false, levels: [0, 0, 0, 0] }, picked = 0, slotPick = 'A', before = null, change = '', usedProfile, heard = null;
@@ -48,31 +49,65 @@ function nam() {
     ${j && (busy || j.error) ? `<div class="job" role="status"><b>${esc(j.error || j.text)}</b>${busy ? `<progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress>${j.kind === 'medir' ? `<button id="stopjob">Detener</button>` : ''}` : ''}</div>` : ''}
     ${mine ? `${change && !busy ? `<p class="change" role="status">${esc(change)}</p>` : ''}${busy ? '<p class="note">Lo de abajo es el resultado anterior. Se actualiza al terminar.</p>' : ''}<div class="${busy ? 'stale' : ''}">${results(v, busy, S.status.readOnly)}</div>` : ''}${some ? tuning(busy, mine) : ''}`;
 }
+const eqSwitch = dis => `<div class="eqrow"><label class="switch"><input type="checkbox" id="useeq" ${form.eq ? 'checked' : ''} ${dis}><span class="track"></span><span><b>Corregir también con el EQ: ${form.eq ? 'activado' : 'apagado'}</b><small>${form.eq ? 'Las opciones usan el bloque EQ para parecerse más.' : 'Actívalo para acercar más la curva. Vuelve a calcular.'}</small></span></label></div>`;
 /** Dónde y cómo buscar. Cambiar algo aquí vuelve a buscar. */
 function tuning(busy, mine) {
   const dis = busy ? 'disabled' : '', p = LOCAL ? S.status.profile : null;
-  return `<section class="group"><h3>Cómo imitar la captura</h3><p class="note">Cada cambio de aquí vuelve a calcular las dos opciones.</p><div class="form"><div class="ctl fit"><span>Canales del ampli que puede usar</span><div class="seg" role="radiogroup" aria-label="Canales del ampli que puede usar">${DEST.map(([k, t]) => `<button role="radio" aria-checked="${form.dest === k}" data-dest="${k}" ${dis}>${t}</button>`).join('')}</div></div><label class="switch"><input type="checkbox" id="useeq" ${form.eq ? 'checked' : ''} ${dis}><span class="track"></span>Corregir también con el EQ</label></div><p class="note">Automático prueba un ampli solo y mezclas, y deja lo más parecido. La corrección usa el bloque EQ del preset para acercar más la curva.</p>
+  return `<section class="group"><h3>Cómo imitar la captura</h3><p class="note">Cada cambio de aquí vuelve a calcular las dos opciones.</p><div class="form"><div class="ctl fit"><span>Canales del ampli que puede usar</span><div class="seg" role="radiogroup" aria-label="Canales del ampli que puede usar">${DEST.map(([k, t]) => `<button role="radio" aria-checked="${form.dest === k}" data-dest="${k}" ${dis}>${t}</button>`).join('')}</div></div></div>${mine ? '' : eqSwitch(dis)}<p class="note">Automático prueba un ampli solo y mezclas, y deja lo más parecido.</p>
     ${LOCAL ? `<details data-more="Mi GT-100"><summary>Mediciones de mi GT-100</summary><p class="note">${p ? `En uso: ${esc(p)}.` : 'Sin mediciones: el match se calcula con un modelo aproximado de la GT-100. Con el perfil de tu pedalera es más fiel.'}</p><div class="form"><label class="file">${p ? 'Cambiar perfil' : 'Cargar perfil'}<input type="file" id="profile" accept="${FILES}" aria-label="Cargar el perfil de calibración" ${dis}></label>${p ? `<button id="noprofile" ${dis}>Quitar</button>` : ''}</div></details>` : ''}
     <div class="form"><button id="search" class="${mine ? '' : 'main'}" ${busy || !form.key ? 'disabled' : ''}>${mine ? 'Buscar de nuevo' : 'Buscar opciones'}</button>${LOCAL ? `<button id="forget" ${dis}>Quitar esta captura</button>` : ''}</div></section>`;
 }
 const guide = v => `<details data-more="Criterio"><summary>¿Cuánto match es suficiente?</summary><table class="grades"><tbody>${[['81 a 100 %', 'Muy parecido', 'menos de 1,5 dB'], ['66 a 80 %', 'Parecido', '1,5 a 3 dB'], ['50 a 65 %', 'Se nota la diferencia', '3 a 5 dB'], ['Menos de 50 %', 'Insuficiente', 'más de 5 dB']].map(r => `<tr><th>${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table><p class="note">Los dB son la diferencia promedio de tono. El match compara solo el tono: la saturación y la respuesta a la púa se juzgan de oído.${v.measured ? '' : ' Además es una estimación: en tu pedalera puede quedar algo más lejos.'}</p></details>
     <details data-more="Mezcla"><summary>¿Un solo ampli o A + B?</summary><p class="note"><b>Un solo ampli:</b> más predecible, más fácil de corregir en vivo y con el otro canal libre para un segundo sonido.</p><p class="note"><b>A + B:</b> si cada ampli satura distinto, uno puede dar el ataque y el otro el cuerpo, y la mezcla cambia más al bajar el volumen de la guitarra. Su match es menos seguro: al sumarse, algunas frecuencias pueden reforzarse o cancelarse.</p><p class="note">Para el público no cambia nada físico: A + B sale ya mezclado, como una sola señal. Deja MIXER MODE en STEREO, como lo pone la app: en PAN L/R cada ampli va por un lado, y con un solo cable perderías uno.</p></details>
     <details data-more="Guitarra"><summary>¿Influye mi guitarra?</summary><p class="note">En el match, casi nada: la misma guitarra entra a la captura y a la GT-100, así que su timbre se cancela al compararlas. Por eso no hace falta grabarla.</p><p class="note">Sí influye al comparar con los audios de TONE3000: esos se grabaron con otra guitarra. Si la tuya es más oscura o brillante, sonará distinto aunque el ampli esté bien imitado. Para acercarte a ese audio, usa «Reforzar o suavizar zonas».</p></details>`;
-const listenBar = () => `${!S.status.connected ? '<p class="note">Conecta la pedalera para oírlas al tocarlas.</p>' : !S.live ? '<p class="note">Enciende En vivo para oírlas al tocarlas.</p>' : base === null ? '<p class="note">Toca una opción para ponerla en el preset y oírla en la pedalera. No se guarda hasta que pulses WRITE.</p>' : ''}${base === null ? '' : '<div class="form"><button id="mine2">Volver a como estaba</button></div>'}`;
+const listenBar = () => `${!S.status.connected ? '<p class="note">Conecta la pedalera para oírlas al tocarlas.</p>' : !S.live ? '<p class="note">Enciende En vivo para oírlas al tocarlas.</p>' : base === null ? '<p class="note">Toca una opción para ponerla en el preset y oírla en la pedalera. No se guarda hasta que pulses WRITE.</p>' : ''}${base !== null ? '<div class="form"><button id="mine2">Volver a como estaba</button></div>' : S.slot != null && S.saved && isDirty() ? '<div class="form"><button id="saved">Volver al preset guardado</button></div>' : ''}`;
 /** Con match casi igual decide lo práctico, no el número. */
 const tie = two => { const [a, b] = two; if (!b || a.blend === b.blend || Math.abs(a.match - b.match) >= 3) return ''; const n = a.blend ? 2 : 1; return `<p class="tip"><b>Casi empatadas: parte por la opción ${n}, de un solo ampli.</b> Es más predecible y deja libre el otro canal. Quédate con A + B si al tocar te gusta más su ataque o su cuerpo.</p>`; };
 // ---- volumen de la opción, en dB sobre PATCH LEVEL 100. Hasta +6 lo da PATCH LEVEL; lo que falte, el LEVEL del EQ.
 const FLAT = { 'EQ: LOW CUT': 0, 'EQ: LOW GAIN': 20, 'EQ: LOW-MID GAIN': 20, 'EQ: HIGH-MID GAIN': 20, 'EQ: HIGH GAIN': 20, 'EQ: HIGH CUT': 14 }, db = x => 20 * Math.log10(Math.max(x, 1) / 50), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const volumes = () => { try { return JSON.parse(localStorage.volumenes || '{}'); } catch { return {}; } }, volumeKey = o => Object.values(o.settings).join('|'), eqOf = o => !!o.settings['EQ (dB)'];
+/** ¿El EQ va después de los amplis? Si va antes, su LEVEL cambia la saturación y no sirve como volumen. */
+const eqLast = m => { const at = x => { for (let i = 0; i < 20; i++) if (m[0x720 + i] === x) return i; }; return at(4) > Math.max(at(2), at(3)); };
 /** Volumen que ya traía el preset: PATCH LEVEL, LEVEL del EQ y LEVEL del canal que sonaba frente al que la opción copia. */
-function broughtBy(m) {
-  const g = k => m[T.by[k].a], slot = slotPick === 'B' ? 'B' : 'A', own = db(g(`PREAMP ${slot}: LEVEL`) || 50), used = g('DIVIDER: MODE') ? Math.max(db(g('PREAMP A: LEVEL')), db(g('PREAMP B: LEVEL'))) : db(g(`PREAMP ${g('DIVIDER: CH SELECT') ? 'B' : 'A'}: LEVEL`));
-  return clamp(Math.round(db(g('PATCH LEVEL')) + (g('EQ: ON/OFF') ? g('EQ: LEVEL') - 20 : 0) + used - own), -20, 26);
+function broughtBy(m, own) {
+  const g = k => m[T.by[k].a], used = g('DIVIDER: MODE') ? Math.max(db(g('PREAMP A: LEVEL')), db(g('PREAMP B: LEVEL'))) : db(g(`PREAMP ${g('DIVIDER: CH SELECT') ? 'B' : 'A'}: LEVEL`));
+  return Math.round(db(g('PATCH LEVEL')) + (g('EQ: ON/OFF') && eqLast(m) ? g('EQ: LEVEL') - 20 : 0) + used - db(own));
 }
-function volumeBytes(v, eq) { const extra = Math.max(0, Math.round(v - 6)); return { 'PATCH LEVEL': clamp(Math.round(50 * 10 ** (Math.min(v, 6) / 20)), 1, 100), 'EQ: LEVEL': 20 + Math.min(extra, 20), 'EQ: ON/OFF': +(eq || extra > 0), ...(eq ? {} : FLAT) }; }
-let volume = 0, volume0 = 0;
+// `own`: LEVEL con que la opción llega a sus amplis. `sides`: canales que usa.
+/** Amplis que aún no igualas parten con la corrección promedio de los que ya igualaste. */
+const usual = all => { const v = Object.entries(all).filter(([k]) => k[0] === '+').map(x => x[1]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
+let volume = 0, volume0 = 0, own = 50, sides = 'A';
+const most = () => 6 + Math.max(0, db(100) - db(own)) + (eqLast(S.mem) ? 20 : 0), fit = v => clamp(Math.round(v), -20, Math.floor(most()));
+/** Primero PATCH LEVEL, después LEVEL del ampli y, solo si falta, LEVEL del EQ. */
+function volumeBytes(v, eq) {
+  const patch = Math.min(v, 6), pre = clamp(v - 6, 0, Math.max(0, db(100) - db(own))), extra = clamp(Math.round(v - 6 - pre), 0, 20), r = { 'PATCH LEVEL': clamp(Math.round(50 * 10 ** (patch / 20)), 1, 100), 'EQ: LEVEL': 20 + extra, 'EQ: ON/OFF': +(eq || extra > 0), ...(eq ? {} : FLAT) };
+  for (const c of sides) r[`PREAMP ${c}: LEVEL`] = clamp(Math.round(own * 10 ** (pre / 20)), 0, 100); return r;
+}
+/** Deja el preset con ese volumen y lo recuerda: para estos ajustes exactos y, de referencia, para los mismos amplis. */
+function setVolume(v) {
+  const o = S.view.options[picked]; volume = fit(v); S.own = true; try { edit(volumeBytes(volume, eqOf(o)), 'volumen', 'knob'); } finally { S.own = false; }
+  const all = volumes(); for (const [k, x] of [['+' + o.name, volume - volume0], [volumeKey(o), volume]]) { delete all[k]; all[k] = x; } localStorage.volumenes = JSON.stringify(Object.fromEntries(Object.entries(all).slice(-300))); remember();
+}
+
+// ---- igualar con bypass: el micrófono oye los dos, alternados, mientras tocas
+let ear = null;
+const speak = (text, big = '') => { if (ear) { ear.text = text; ear.big = big; const b = $('#eartext'); if (b) { b.textContent = text; $('#earbig').textContent = big; } } };
+async function match() {
+  if (ear) return; const me = ear = { stop: false, text: 'Abriendo el micrófono...', big: '' }, o = S.view.options[picked]; S.leveling = true; S.hear = null; changed('panel'); let mic, said = '', bad = false;
+  const play = async plain => { if (me.stop) throw new Error('Detenido.'); await api('tweak', { patch: plain ? bypassed() : toHex(), slot: S.slot }); if (me.stop) throw new Error('Detenido.'); await new Promise(r => setTimeout(r, 350)); };
+  const gap = async (times, note) => { let d = 0; for (let i = 0; i < times; i++) { await play(true); speak(note, 'Suena BYPASS'); const a = await mic.hear(); await play(false); speak(note, 'Suena LA OPCIÓN'); d += a - await mic.hear(); } return d / times; };
+  try {
+    mic = await Ear.open(() => me.stop, v => { const m = $('#earmeter'); if (m) m.value = clamp(v + 75, 0, 75); });
+    speak('No toques todavía: escucho el ruido de la sala.', 'Silencio'); await play(true); await mic.quiet(); speak('Repite el mismo rasgueo, parejo, y no pares hasta que te avise.', '♪ Toca ahora'); await mic.playing();
+    let left = await gap(2, 'Sigue igual, sin parar. Comparo los dos volúmenes.'), n = 0; const first = left;
+    while (Math.abs(left) > 1 && n++ < 3) { const was = volume; setVolume(volume + left); if (volume === was) break; left = await gap(1, `Corregí ${sign(volume - was)}. Compruebo si ya suenan iguales.`); }
+    setVolume(volume); const x = Math.abs(left).toFixed(1).replace('.', ',');
+    said = Math.abs(left) <= 1.5 ? `Listo, ya puedes parar. La opción quedó al volumen de bypass (diferencia: ${x} dB).${Math.abs(first) > 1.5 ? ` Estaba ${Math.abs(first).toFixed(0)} dB más ${first > 0 ? 'baja' : 'fuerte'}.` : ''}` : `Puedes parar. Quedó ${x} dB más ${left > 0 ? 'baja' : 'fuerte'} que bypass${volume >= Math.floor(most()) ? ': es todo el volumen que da la GT-100 con esta opción' : '. Repite tocando más parejo o termina a mano'}.`; me.ok = true;
+  } catch (e) { said = e.message; bad = !me.stop; } finally { mic?.close(); if (ear === me) ear = null; S.leveling = false; result = said; sent = me.ok === true; changed('hear'); if (bad || me.ok) toast(said, bad ? 'bad' : ''); }
+}
+let result = '';
 const sign = v => `${v > 0 ? '+' : ''}${v} dB`;
-const volumeBox = o => heard !== picked ? '' : `<section class="volume"><label><span><b>Volumen de esta opción</b></span><input type="range" min="${volume0 - 20 < -20 ? -20 - volume0 : -20}" max="${Math.min(20, 26 - volume0)}" step="1" value="${volume - volume0}" id="vol"><output>${sign(volume - volume0)}</output></label><div class="form"><button id="bypass" aria-pressed="${!!S.hear}" ${S.live && S.status.connected ? '' : 'disabled'}>${S.hear ? '♪ Suena bypass: volver a la opción' : 'Oír bypass'}</button></div><p class="note">Alterna con bypass y mueve el volumen hasta que suenen igual de fuerte. La app lo recuerda para esta opción.</p></section>`;
+const volumeBox = o => heard !== picked ? '' : `<section class="volume" aria-label="Volumen de esta opción">${ear ? `<div class="ear" role="status"><b id="earbig">${ear.big}</b><p id="eartext">${ear.text}</p><progress id="earmeter" max="75" aria-label="Lo que oye el micrófono"></progress><button id="earstop">Detener</button></div>` : `<label><span><b>Volumen de esta opción</b></span><input type="range" min="${Math.max(-20, -20 - volume0)}" max="${Math.floor(most()) - volume0}" step="1" value="${volume - volume0}" id="vol"><output>${sign(volume - volume0)}</output></label><div class="form"><button id="bypass" aria-pressed="${!!S.hear}" ${S.live && S.status.connected ? '' : 'disabled'}>${S.hear ? '♪ Suena bypass: volver a la opción' : 'Oír bypass'}</button></div><p class="note">Alterna con bypass y mueve el volumen hasta que suenen igual de fuerte. La app lo recuerda.</p>${result ? `<p class="tip">${esc(result)}</p>` : ''}${LOCAL && available() ? `<details data-more="Oido"><summary>Que lo iguale el micrófono</summary><p class="note">Toca unos 30 segundos con el teléfono quieto frente al parlante. La app alterna bypass y la opción, y corrige la <b>diferencia</b> entre los dos. Esa diferencia sale de la pedalera, así que el ajuste vale igual a cualquier volumen. No graba nada.</p><div class="form"><button id="level" ${S.live && S.status.connected && sent ? '' : 'disabled'}>Igualar con bypass</button></div></details>` : ''}`}</section>`;
 /** Todo apagado y PATCH LEVEL 100, solo para comparar: el preset que editas no cambia. */
 function bypassed() {
   const m = { ...S.mem }, set = (k, v) => { if (T.by[k]) m[T.by[k].a] = v; }; for (const k of ['COMP', 'OD/DS', 'PREAMP A', 'PREAMP B', 'EQ', 'FX1', 'FX2', 'DELAY', 'CHORUS', 'REVERB', 'PEDAL FX', 'ACCEL FX', 'SEND/RETURN', 'NS1', 'NS2']) set(k + ': ON/OFF', 0);
@@ -81,22 +116,30 @@ function bypassed() {
 /** Tocar una opción la pone en el preset y, con En vivo, en la pedalera. `base` es el preset como estaba antes de probar opciones. */
 let turn = 0, base = null, sent = false;
 async function choose(i) {
-  if (running()) return; const mine = ++turn, was = base ?? toHex(), o = S.view.options[i], r = await api('apply', { patch: was, index: i, slot: slotPick }); if (mine !== turn) return;
+  if (running() || ear) return; const mine = ++turn, was = base ?? toHex(), o = S.view.options[i], r = await api('apply', { patch: was, index: i, slot: slotPick }); if (mine !== turn) return;
   const m = fromHex(r.patch); if (!o.blend) m[T.by[`PREAMP ${slotPick === 'B' ? 'A' : 'B'}: ON/OFF`].a] = 0;       // el canal que no se usa queda apagado, también a la vista
-  volume0 = broughtBy(fromHex(was)); volume = clamp(volumes()[volumeKey(o)] ?? volume0, -20, 26); const vs = volumeBytes(volume, eqOf(o)); for (const k in vs) m[T.by[k].a] = vs[k];
-  put(toHex(m), i); base = was; S.estimate = r.estimate; changed('panel');
+  sides = o.blend ? 'AB' : slotPick === 'B' ? 'B' : 'A'; own = m[T.by[`PREAMP ${sides[0]}: LEVEL`].a] || 50; volume0 = fit(broughtBy(S.slot != null && S.saved ? JSON.parse(S.saved) : fromHex(was), own)); const known = volumes(); volume = fit(known[volumeKey(o)] ?? volume0 + (known['+' + o.name] ?? usual(known))); result = ''; const vs = volumeBytes(volume, eqOf(o)); for (const k in vs) m[T.by[k].a] = vs[k];
+  put(toHex(m), i); base = was; remember(); S.estimate = r.estimate; changed('panel');
 }
 function put(patch, i) { heard = i; S.hear = null; sent = false; S.own = true; try { replace(patch); } finally { S.own = false; } }
 /** Cualquier otro cambio hace tuya la opción: ya no hay un «antes» al que volver. */
-export const settle = () => { if (S.own) return; turn++; heard = base = S.hear = null; };
+export const settle = () => { if (S.own) return; turn++; if (ear) ear.stop = true; heard = base = S.hear = null; resume(); };
+/** Lo que se está probando sobrevive a cerrar la app: si el preset sigue tal cual, «como estaba» es el de antes de probar. */
+let trial; const stored = () => { if (trial === undefined) try { trial = JSON.parse(localStorage.probando || 'null'); } catch { trial = null; } return trial; };
+function remember() { trial = { base, now: toHex(), slot: S.slot, key: volumeKey(S.view.options[heard]), capture: S.view.capture, volume, volume0, own, sides }; try { localStorage.probando = JSON.stringify(trial); } catch {} }
+function resume() {
+  const t = stored(); if (!t?.base || !alike(fromHex(t.now), S.mem)) return; base = t.base; const i = S.view?.capture === t.capture ? S.view.options.slice(0, 2).findIndex(o => volumeKey(o) === t.key) : -1;
+  if (i >= 0) { heard = picked = i; sent = false; ({ volume, volume0, own, sides } = t); slotPick = sides === 'B' ? 'B' : slotPick; }
+}
 /** Deja de sonar el bypass de comparación. */
-export const quiet = () => { if (S.hear) { S.hear = null; changed('hear'); } };
+export const quiet = () => { if (ear) ear.stop = true; if (S.hear) { S.hear = null; changed('hear'); } };
 export const arrived = () => { if (heard !== null && !sent) { sent = true; changed('panel'); } };
 function results(v, busy, locked) {
   const two = v.options.slice(0, 2); if (picked >= two.length) picked = 0; const o = two[picked], keys = [...new Set(two.flatMap(x => Object.keys(x.settings)))];
   return `<h3>${esc(v.name)} <small>${esc(v.character)} · ${v.measured ? 'medido en la pedalera' : 'match estimado, sin medir'}${v.guitar ? ' · según tu guitarra' : ''}</small></h3>
-    <div id="chart">${drawChart(shown(v), picked, sliders(busy ? 'disabled' : ''))}</div>
-    <div class="options" role="radiogroup" aria-label="Las dos opciones con mayor match">${two.map((x, i) => `<button role="radio" aria-checked="${i === picked}" data-pick="${i}" class="option"><strong>${Math.round(x.match)} %</strong><span><b>${esc(x.name)}</b><small>${esc(x.words)} · difiere ${gapDb(x.match)} en promedio${i === picked ? ' · elegida' : ''}</small>${heard === i ? `<em>${!S.live || !S.status.connected ? '✓ puesta en el preset' : S.hear ? '✓ puesta, pero suena bypass' : sent ? '♪ sonando en la pedalera' : 'enviando a la pedalera...'}</em>` : ''}</span></button>`).join('')}</div>${listenBar()}${volumeBox(o)}${tie(two)}
+    <div id="chart">${drawChart(shown(v), picked, sliders(busy || ear ? 'disabled' : ''))}</div>
+    ${eqSwitch(busy || ear ? 'disabled' : '')}
+    <div class="options" role="radiogroup" aria-label="Las dos opciones con mayor match">${two.map((x, i) => `<button role="radio" aria-checked="${i === picked}" data-pick="${i}" class="option"><strong>${Math.round(x.match)} %</strong><span><b>${esc(x.name)}</b><small>${esc(x.words)} · difiere ${gapDb(x.match)} en promedio${i === picked ? ' · elegida' : ''}</small>${heard === i ? `<em>${!S.live || !S.status.connected ? '✓ puesta en el preset' : S.hear ? '✓ puesta, pero suena bypass' : sent ? '♪ sonando en la pedalera' : 'enviando a la pedalera...'}</em>` : ''}</span></button>`).join('')}</div>${volumeBox(o)}${listenBar()}${tie(two)}
     <div class="form">${o.blend ? '' : `<div class="seg" role="radiogroup" aria-label="Canal donde se pone">${['A', 'B'].map(k => `<button role="radio" aria-checked="${slotPick === k}" data-slot="${k}">Canal ${k}</button>`).join('')}</div>`}<button class="main" id="use" ${busy ? 'disabled' : ''}>Usar opción ${picked + 1}</button>${LOCAL ? '' : `<button id="measure" ${busy || locked || !S.status.connected ? 'disabled' : ''}>Medir en mi pedalera</button><button id="guitar" ${busy || locked || !S.status.connected ? 'disabled' : ''}>Ajustar a mi guitarra</button>`}</div>
     ${zoneBars(o.zones)}${guide(v)}${o.achieved ? `<p class="note">Refuerzo logrado: ${o.achieved.map((a, i) => `${T.zones[i].toLowerCase()} ${a > 0 ? '+' : ''}${a} dB`).join(', ')}. Match con la captura sin refuerzos: ${o.original} %.</p>` : ''}
     <p class="note">Usar una opción cambia el ampli, la mezcla y el EQ del preset; tus demás efectos no se tocan.${LOCAL ? '' : ` Medir prueba cada opción en la pedalera por USB y afina los controles: son varios minutos de ruido, así que baja el volumen antes.${locked ? ' Está bloqueado en modo de solo lectura.' : ''}`}</p>
@@ -108,8 +151,8 @@ export function drawAmp() {
 
 const keep = () => { try { localStorage.nam = JSON.stringify(form); } catch {} };
 export async function loadFiles() { try { files = (await api('captures')).files.filter(f => /\.nam$/i.test(f)); } catch { files = []; } if (!files.includes(form.key)) form.key = files[0] || ''; }
-export async function loadView() { const v = (await api('view')).view; S.view = v; picked = 0; heard = null; change = ''; if (v && before?.key === v.capture) { const now = Math.round(v.options[0].match), old = Math.round(before.match), what = before.eq !== v.eq ? (v.eq ? 'Con la corrección de EQ' : 'Sin la corrección de EQ') : 'Con este cambio'; change = before.profile !== undefined && before.profile !== S.status.profile ? (S.status.profile ? `Recalculado con las mediciones de tu GT-100: ${now} %. Antes decía ${old} %, con el modelo aproximado. El número nuevo es más confiable.` : `Recalculado sin tu perfil: ${now} %. Es menos confiable que el ${old} % de antes.`) : now === old ? `${what}: el mejor match sigue en ${now} %.` : `${what}: el mejor match pasó de ${old} % a ${now} % (${now > old ? '+' : '−'}${Math.abs(now - old)} puntos).`; } before = null; if (v) { form = { key: v.capture, dest: v.dest, eq: v.eq, levels: [...v.boost] }; slotPick = v.dest === 'B' ? 'B' : 'A'; } await estimate(); }
-let research = () => {};
+export async function loadView() { const v = (await api('view')).view; S.view = v; picked = 0; heard = null; change = ''; result = ''; if (v && before?.key === v.capture) { const now = Math.round(v.options[0].match), old = Math.round(before.match), what = before.eq !== v.eq ? (v.eq ? 'Con la corrección de EQ' : 'Sin la corrección de EQ') : 'Con este cambio'; change = before.profile !== undefined && before.profile !== S.status.profile ? (S.status.profile ? `Recalculado con las mediciones de tu GT-100: ${now} %. Antes decía ${old} %, con el modelo aproximado. El número nuevo es más confiable.` : `Recalculado sin tu perfil: ${now} %. Es menos confiable que el ${old} % de antes.`) : now === old ? `${what}: el mejor match sigue en ${now} %.` : `${what}: el mejor match pasó de ${old} % a ${now} % (${now > old ? '+' : '−'}${Math.abs(now - old)} puntos).`; } before = null; if (v) { form = { key: v.capture, dest: v.dest, eq: v.eq, levels: [...v.boost] }; slotPick = v.dest === 'B' ? 'B' : 'A'; } resume(); if (replay) { replay = false; if (v && heard === null && base !== null) await choose(0).catch(() => {}); } await estimate(); }
+let research = () => {}, replay = false;
 /** Carga o quita el perfil y, si ya había opciones, las vuelve a calcular. */
 export async function useProfile(file) {
   const r = await api('profile', file ? { file } : { remove: true }); S.status.profile = r.profile; toast(file ? `Perfil cargado: ${r.profile}.${S.view ? ' Recalculando las opciones NAM.' : ''}` : 'Perfil quitado.'); if (S.view && !running()) await research(); else changed('panel');
@@ -123,13 +166,15 @@ export async function estimate() {
 export function watchAmp() {
   try { Object.assign(form, JSON.parse(localStorage.nam || '{}')); } catch {}
   const p = $('#panel'), redraw = () => changed('panel');
-  const look = b => { if (!form.key) return redraw(); return attempt(async () => { keep(); const was = S.view?.capture === form.key ? { key: form.key, match: S.view.options[0].match, eq: S.view.eq, profile: usedProfile } : null; await api('search', form); before = was; usedProfile = S.status.profile; change = ''; S.status.job = { kind: 'buscar', text: 'Preparando...', done: false }; redraw(); }, b); };
+  const look = b => { if (!form.key) return redraw(); return attempt(async () => { keep(); const was = S.view?.capture === form.key ? { key: form.key, match: S.view.options[0].match, eq: S.view.eq, profile: usedProfile } : null; const again = heard !== null && base !== null; await api('search', form); replay = again; before = was; usedProfile = S.status.profile; change = ''; S.status.job = { kind: 'buscar', text: 'Preparando...', done: false }; redraw(); }, b); };
   research = look;
   p.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    const b = e.target.closest('button'); if (!b || ear && b.id !== 'earstop') return; const d = b.dataset;
     if (d.tab) { tab = d.tab; quiet(); redraw(); if (tab === 'nam' && !files) loadFiles().then(redraw); }
     if (d.side) edit({ 'DIVIDER: MODE': +(d.side === 'AB'), ...(d.side === 'AB' ? { 'PREAMP A: ON/OFF': 1, 'PREAMP B: ON/OFF': 1 } : { 'DIVIDER: CH SELECT': +(d.side === 'B'), [`PREAMP ${d.side}: ON/OFF`]: 1 }) });
     if (d.dest) { form.dest = d.dest; look(b); } if (d.pick) { picked = +d.pick; redraw(); attempt(() => choose(picked)); } if (d.slot) { slotPick = d.slot; redraw(); if (heard !== null) attempt(() => choose(picked)); }
+    if (b.id === 'level') match(); if (b.id === 'earstop') { ear.stop = true; b.disabled = true; }
+    if (b.id === 'saved') { replace(toHex(JSON.parse(S.saved))); toast('Volviste al preset guardado en la pedalera.'); }
     if (b.id === 'bypass') { S.hear = S.hear ? null : bypassed(); sent = false; changed('hear'); }
     if (b.id === 'mine2') { const was = base; put(was, null); base = null; toast('El preset volvió a como estaba.'); redraw(); } if (b.id === 'flat') { form.levels = [0, 0, 0, 0]; keep(); redraw(); } if (b.id === 'again') look(b);
     if (b.id === 'swap') { const v = {}; for (const x of T.params) if (x.path.startsWith('PREAMP A: ')) { const y = x.path.replace('PREAMP A', 'PREAMP B'); v[x.path] = get(y); v[y] = get(x.path); } v['MIXER: CH.A/B BALANCE'] = 100 - get('MIXER: CH.A/B BALANCE'); if (usedSides() !== 'AB') v['DIVIDER: CH SELECT'] = 1 - get('DIVIDER: CH SELECT'); edit(v); }
@@ -144,8 +189,8 @@ export function watchAmp() {
   p.addEventListener('input', e => {
     const x = e.target; if (x.id === 'balance') { edit({ 'MIXER: CH.A/B BALANCE': +x.value }, 'bal', 'knob'); x.previousElementSibling.textContent = `A ${100 - x.value} %`; x.nextElementSibling.textContent = `B ${x.value} %`; }
     if (x.id === 'vol') {
-      const o = S.view.options[picked]; volume = volume0 + +x.value; x.nextElementSibling.textContent = sign(+x.value); if (S.hear) { S.hear = null; const b = $('#bypass'); b.textContent = 'Oír bypass'; b.setAttribute('aria-pressed', false); }
-      S.own = true; try { edit(volumeBytes(volume, eqOf(o)), 'volumen', 'knob'); } finally { S.own = false; } const all = volumes(), k = volumeKey(o); delete all[k]; localStorage.volumenes = JSON.stringify(Object.fromEntries([...Object.entries(all).slice(-199), [k, volume]]));
+      x.nextElementSibling.textContent = sign(+x.value); if (S.hear) { S.hear = null; const b = $('#bypass'); b.textContent = 'Oír bypass'; b.setAttribute('aria-pressed', false); }
+      setVolume(volume0 + +x.value);
     }
     if (x.dataset.boost) { form.levels[x.dataset.boost] = +x.value; x.nextElementSibling.textContent = `${x.value > 0 ? '+' : ''}${x.value} dB`; keep(); slide(); }
   });
