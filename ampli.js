@@ -1,7 +1,7 @@
 // El ampli como un solo bloque con canales A y B: a mano, o calcado de una captura NAM.
-import { $, S, T, LOCAL, FILES, get, word, edit, esc, api, attempt, toast, toHex, replace, changed, fromHex, isDirty, alike } from './nucleo.js';
+import { $, S, T, LOCAL, FILES, get, word, edit, esc, api, attempt, toast, toHex, replace, changed, onChange, fromHex, isDirty, alike } from './nucleo.js';
 import { icon } from './iconos.js';
-import { control } from './controles.js';
+import { control, refreshDial } from './controles.js';
 import { usedSides, soloButton, soloBar } from './cadena.js';
 import { movers } from './panel.js';
 import { pedalBox, realign } from './pedales.js';
@@ -39,10 +39,20 @@ export function estimateHtml() {
   if (!S.view) return ''; const e = S.estimate;
   return `<div class="estimate" id="estimate"><div class="score"><strong>${e ? Math.round(e.match) + ' %' : '–'}</strong><span>${e ? `de match con <b>${esc(S.view.name)}</b><br><small>${e.anchored ? 'calculado desde tu medición' : 'estimado'}</small>` : `Con estos ajustes no puedo estimar el match con <b>${esc(S.view.name)}</b>.`}</span></div>${e ? zoneBars(e.zones) : ''}</div>`;
 }
+// ---- volumen general: mueve el LEVEL de los canales en uso sin cambiar su proporción
+let blend = null;       // proporción de partida: el redondeo o pasar por 0 no la va cambiando
+const levels = () => Object.fromEntries([...usedSides()].map(c => [c, get(PRE(c)('LEVEL'))])), scaled = (b, v) => { const top = Math.max(...Object.values(b)); return Object.fromEntries(Object.entries(b).map(([c, x]) => [c, top ? Math.round(x * v / top) : v])); };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), master = () => Math.max(...Object.values(levels())), masterText = () => Object.entries(levels()).map(([c, v]) => `${c} ${v}`).join(' · ');
+function setMaster(v) {
+  const now = levels(); if (!blend || !same(scaled(blend, master()), now)) blend = now; const next = scaled(blend, v); edit(Object.fromEntries(Object.entries(next).map(([c, x]) => [PRE(c)('LEVEL'), x])), 'ampvol', 'knob'); showMaster();
+  for (const c in next) { const el = $(`#panel .dial[data-p="${PRE(c)('LEVEL')}"]`); if (el) refreshDial(el); }
+}
+function showMaster() { const x = $('#ampvol'); if (!x) return; x.value = master(); $('#ampvolv').textContent = masterText(); }
+const masterBox = () => `<section class="volume" aria-label="Volumen general del ampli"><label><span><b>Volumen del ampli</b></span><input type="range" id="ampvol" min="0" max="100" step="1" value="${master()}"><output id="ampvolv">${masterText()}</output></label><p class="note">${usedSides() === 'AB' ? 'Mueve A y B juntos y mantiene su proporción.' : `Es el LEVEL del canal ${usedSides()}.`} No cambia la saturación.</p></section>`;
 function manual() {
   const used = usedSides(), mode = used === 'AB' ? 'AB' : used;
   return `${estimateHtml()}<div class="mode"><div class="seg" role="radiogroup" aria-label="Canales en uso">${[['A', 'Solo A'], ['B', 'Solo B'], ['AB', 'A + B']].map(([k, t]) => `<button role="radio" aria-checked="${k === mode}" data-side="${k}">${t}</button>`).join('')}</div>
-    ${used === 'AB' ? `<label class="balance"><span>A ${100 - get('MIXER: CH.A/B BALANCE')} %</span><input type="range" min="0" max="100" value="${get('MIXER: CH.A/B BALANCE')}" id="balance" aria-label="Balance entre A y B"><span>B ${get('MIXER: CH.A/B BALANCE')} %</span></label><div class="ctls">${control('MIXER: MODE')}${word('MIXER: MODE') === 'STEREO' ? control('MIXER: SPREAD') : ''}</div>` : ''}<button id="swap">Intercambiar A y B</button></div>
+    ${used === 'AB' ? `<label class="balance"><span>A ${100 - get('MIXER: CH.A/B BALANCE')} %</span><input type="range" min="0" max="100" value="${get('MIXER: CH.A/B BALANCE')}" id="balance" aria-label="Balance entre A y B"><span>B ${get('MIXER: CH.A/B BALANCE')} %</span></label><div class="ctls">${control('MIXER: MODE')}${word('MIXER: MODE') === 'STEREO' ? control('MIXER: SPREAD') : ''}</div>` : ''}<button id="swap">Intercambiar A y B</button></div>${masterBox()}
     <div class="channels">${channel('A', used)}${channel('B', used)}</div>${pedalBox('amp')}`;
 }
 const job = () => S.status.job, running = k => job() && !job().done && (!k || job().kind === k);
@@ -191,8 +201,10 @@ export function watchAmp() {
     if (b.id === 'stopjob') attempt(() => api('stop'), b);
     if (b.id === 'use') attempt(async () => { if (heard !== picked) await choose(picked); tab = 'manual'; changed('panel'); toast(S.live ? 'Opción puesta. Ya suena en la pedalera.' : 'Opción puesta en el preset. Pulsa Probar para oírla.'); document.dispatchEvent(new Event('usada')); }, b);
   });
+  onChange(why => { if (why === 'knob' && document.activeElement?.id !== 'ampvol') showMaster(); });
   p.addEventListener('input', e => {
     const x = e.target; if (x.id === 'balance') { edit({ 'MIXER: CH.A/B BALANCE': +x.value }, 'bal', 'knob'); x.previousElementSibling.textContent = `A ${100 - x.value} %`; x.nextElementSibling.textContent = `B ${x.value} %`; }
+    if (x.id === 'ampvol') setMaster(+x.value);
     if (x.id === 'vol') {
       x.nextElementSibling.textContent = sign(+x.value); if (S.hear) { S.hear = null; const b = $('#bypass'); b.textContent = 'Oír bypass'; b.setAttribute('aria-pressed', false); }
       setVolume(volume0 + +x.value);
