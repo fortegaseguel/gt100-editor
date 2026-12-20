@@ -65,7 +65,7 @@ export class Pedal {
 
   // Lo no documentado solo se compara si la pedalera lo entregó.
   differ(mem, now) { return diff(mem, now).filter(k => k in now || this.layout.known.has(k)); }
-  async _send(mem, where) { for (const m of this.layout.messages(mem, where, this.size)) { await this.emit(SET, m.address, m.data); await wait(m.data.length > 32 ? 50 : 12); } }
+  async _send(mem, where, slow = 0) { for (const m of this.layout.messages(mem, where, this.size)) { await this.emit(SET, m.address, m.data); await wait(slow || (m.data.length > 32 ? 50 : 12)); } }
   /** Envía, vuelve a leer y reintenta una vez lo que no quedó. Devuelve las direcciones que siguen distintas. */
   async _put(mem, where, now) {
     await this._send(mem, where); await wait(150); let left = this.differ(mem, await this._read(where)); if (!left.length) return left;
@@ -75,9 +75,10 @@ export class Pedal {
   async _test(mem) { const now = await this._read(), old = this.before || now; this.before = old; const d = this.differ(mem, now); if (d.length) { const left = await this._put(mem, TEMP); if (left.length > 8) throw new Error(`La pedalera no aceptó ${left.length} ajustes. Vuelve a probar.`); } this.current = nameOf(mem); return d.length; }
   undoTest() { return this.talk(async () => { if (!this.before) throw new Error('No hay nada que devolver: no has cargado pruebas.'); const old = this.before; await this._test(old); this.before = null; return old; }); }
   tweak(mem, keys) { return this.talk(async () => { const all = new Set(keys); if (keys.some(k => k >= 0x720 && k < 0x734)) for (let i = 0; i < 20; i++) all.add(0x720 + i); for (const p of this.layout.params) if (p.size === 2 && (all.has(p.a) || all.has(p.a + 1))) { all.add(p.a); all.add(p.a + 1); } const part = {}; for (const k of all) part[k] = mem[k]; await this._send(part, TEMP);
-    if (this.trusted && keys.length <= 60) return;       // el primer cambio de cada conexión y los grandes se comprueban leyendo
+    if (this.trusted && keys.length <= 8) return;       // mover una perilla no; el primer cambio de cada conexión y los de varios parámetros se comprueban leyendo
     const pages = [...new Set([...all].map(k => k >> 8))], left = async () => { await wait(150); const now = {}; for (const p of pages) { const g = await this.page(TEMP, p); for (const k in g) now[p * 256 + +k] = g[k]; } return Object.keys(part).map(Number).filter(k => now[k] !== part[k] && (k in now || this.layout.known.has(k))); };
-    if ((await left()).length) { this.size = 32; await this._send(part, TEMP); const n = (await left()).length; if (n) throw new Error(`La GT-100 no aplicó ${n} de los cambios. Revisa el cable entre el transmisor y su MIDI IN.`); } this.trusted = true; }); }
+    let n = (await left()).length; for (const slow of [60, 150]) if (n) { this.size = 32; await this._send(part, TEMP, slow); n = (await left()).length; }       // más cortos y más espaciados
+    if (n) throw new Error(`La GT-100 no aplicó ${n} de los cambios. Acerca el teléfono o revisa el cable entre el transmisor y su MIDI IN.`); this.trusted = true; }); }
   write(slot, mem, expected, backup) {
     return this.talk(async () => {
       if (!(slot >= 0 && slot < 200)) throw new Error('Las posiciones P son de fábrica y no se pueden modificar. Elige una U.'); if (this.layout.missing(mem)) throw new Error('El preset está incompleto.'); checkChain(mem);

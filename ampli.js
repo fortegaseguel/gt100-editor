@@ -1,5 +1,5 @@
 // El ampli como un solo bloque con canales A y B: a mano, o calcado de una captura NAM.
-import { $, S, T, LOCAL, FILES, get, word, edit, esc, api, attempt, toast, toHex, replace, changed } from './nucleo.js';
+import { $, S, T, LOCAL, FILES, get, word, edit, esc, api, attempt, toast, toHex, replace, changed, fromHex } from './nucleo.js';
 import { icon } from './iconos.js';
 import { control } from './controles.js';
 import { usedSides } from './cadena.js';
@@ -9,7 +9,7 @@ import { drawChart, boosted } from './curvas.js';
 let tab = 'manual', files = null, form = { key: '', dest: 'ANY', eq: false, levels: [0, 0, 0, 0] }, picked = 0, slotPick = 'A', before = null, change = '', usedProfile, heard = null;
 export const ampForm = () => form, lastChange = () => change;
 /** Lo que necesita la barra de abajo en el teléfono. */
-export const namNow = () => { if (tab !== 'nam') return null; const j = job(), o = S.view?.capture === form.key ? S.view.options[picked] : null; return { busy: running() ? j : null, redo: !!o && waits(), pick: o && !running() ? { n: picked + 1, match: Math.round(o.match) } : null }; };
+export const namNow = () => { if (tab !== 'nam') return null; const j = job(), o = S.view?.capture === form.key ? S.view.options[picked] : null; return { busy: running() ? j : null, redo: !!o && waits(), pick: o && !running() ? { on: heard === picked, n: picked + 1, match: Math.round(o.match) } : null }; };
 /** ¿Moviste refuerzos que las opciones todavía no toman en cuenta? */
 const waits = () => !!S.view && S.view.capture === form.key && form.levels.join() !== S.view.boost.join();
 const shown = v => { const some = new Set(form.levels).size > 1; return { ...v, options: v.options.slice(0, 2), target: !waits() ? v.target : some ? boosted(v.reference, v.bands, form.levels) : null }; };
@@ -58,21 +58,25 @@ function tuning(busy, mine) {
 const guide = v => `<details data-more="Criterio"><summary>¿Cuánto match es suficiente?</summary><table class="grades"><tbody>${[['81 a 100 %', 'Muy parecido', 'menos de 1,5 dB'], ['66 a 80 %', 'Parecido', '1,5 a 3 dB'], ['50 a 65 %', 'Se nota la diferencia', '3 a 5 dB'], ['Menos de 50 %', 'Insuficiente', 'más de 5 dB']].map(r => `<tr><th>${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table><p class="note">Los dB son la diferencia promedio de tono. El match compara solo el tono: la saturación y la respuesta a la púa se juzgan de oído.${v.measured ? '' : ' Además es una estimación: en tu pedalera puede quedar algo más lejos.'}</p></details>
     <details data-more="Mezcla"><summary>¿Un solo ampli o A + B?</summary><p class="note"><b>Un solo ampli:</b> más predecible, más fácil de corregir en vivo y con el otro canal libre para un segundo sonido.</p><p class="note"><b>A + B:</b> si cada ampli satura distinto, uno puede dar el ataque y el otro el cuerpo, y la mezcla cambia más al bajar el volumen de la guitarra. Su match es menos seguro: al sumarse, algunas frecuencias pueden reforzarse o cancelarse.</p><p class="note">Para el público no cambia nada físico: A + B sale ya mezclado, como una sola señal. Deja MIXER MODE en STEREO, como lo pone la app: en PAN L/R cada ampli va por un lado, y con un solo cable perderías uno.</p></details>
     <details data-more="Guitarra"><summary>¿Influye mi guitarra?</summary><p class="note">En el match, casi nada: la misma guitarra entra a la captura y a la GT-100, así que su timbre se cancela al compararlas. Por eso no hace falta grabarla.</p><p class="note">Sí influye al comparar con los audios de TONE3000: esos se grabaron con otra guitarra. Si la tuya es más oscura o brillante, sonará distinto aunque el ampli esté bien imitado. Para acercarte a ese audio, usa «Reforzar o suavizar zonas».</p></details>`;
-const listenBar = () => !S.status.connected ? '<p class="note">Conecta la pedalera para oírlas al tocarlas.</p>' : !S.live ? '<p class="note">Enciende En vivo para oírlas al tocarlas.</p>' : heard === null ? '<p class="note">Toca una opción para oírla en la pedalera, sin cambiar tu preset.</p>' : '<div class="form"><button id="mine2">Oír mi preset como estaba</button></div>';
+const listenBar = () => `${!S.status.connected ? '<p class="note">Conecta la pedalera para oírlas al tocarlas.</p>' : !S.live ? '<p class="note">Enciende En vivo para oírlas al tocarlas.</p>' : base === null ? '<p class="note">Toca una opción para ponerla en el preset y oírla en la pedalera. No se guarda hasta que pulses WRITE.</p>' : ''}${base === null ? '' : '<div class="form"><button id="mine2">Volver a como estaba</button></div>'}`;
 /** Con match casi igual decide lo práctico, no el número. */
 const tie = two => { const [a, b] = two; if (!b || a.blend === b.blend || Math.abs(a.match - b.match) >= 3) return ''; const n = a.blend ? 2 : 1; return `<p class="tip"><b>Casi empatadas: parte por la opción ${n}, de un solo ampli.</b> Es más predecible y deja libre el otro canal. Quédate con A + B si al tocar te gusta más su ataque o su cuerpo.</p>`; };
-/** Prueba de oído: suena en la pedalera, pero el preset que editas sigue igual hasta «Usar opción». */
-let turn = 0;
-async function audition(i) {
-  if (!S.live || !S.status.connected || running()) return; const mine = ++turn, r = i === null ? null : await api('apply', { patch: toHex(), index: i, slot: slotPick }); if (mine !== turn) return;
-  heard = i; S.audition = r?.patch ?? null; changed('audition'); toast(i === null ? 'Suena tu preset, como estaba.' : `Suena la opción ${i + 1}. Tu preset no cambia hasta que toques Usar.`);
+/** Tocar una opción la pone en el preset y, con En vivo, en la pedalera. `base` es el preset como estaba antes de probar opciones. */
+let turn = 0, base = null, sent = false;
+async function choose(i) {
+  if (running()) return; const mine = ++turn, was = base ?? toHex(), o = S.view.options[i], r = await api('apply', { patch: was, index: i, slot: slotPick }); if (mine !== turn) return;
+  const m = fromHex(r.patch); if (!o.blend) m[T.by[`PREAMP ${slotPick === 'B' ? 'A' : 'B'}: ON/OFF`].a] = 0;       // el canal que no se usa queda apagado, también a la vista
+  put(toHex(m), i); base = was; S.estimate = r.estimate; changed('panel');
 }
-export const stopAudition = () => { turn++; if (heard === null && !S.audition) return false; heard = null; S.audition = null; return true; };
+function put(patch, i) { heard = i; sent = false; S.own = true; try { replace(patch); } finally { S.own = false; } }
+/** Cualquier otro cambio hace tuya la opción: ya no hay un «antes» al que volver. */
+export const settle = () => { if (S.own) return; turn++; heard = base = null; };
+export const arrived = () => { if (heard !== null && !sent) { sent = true; changed('panel'); } };
 function results(v, busy, locked) {
   const two = v.options.slice(0, 2); if (picked >= two.length) picked = 0; const o = two[picked], keys = [...new Set(two.flatMap(x => Object.keys(x.settings)))];
   return `<h3>${esc(v.name)} <small>${esc(v.character)} · ${v.measured ? 'medido en la pedalera' : 'match estimado, sin medir'}${v.guitar ? ' · según tu guitarra' : ''}</small></h3>
     <div id="chart">${drawChart(shown(v), picked, sliders(busy ? 'disabled' : ''))}</div>
-    <div class="options" role="radiogroup" aria-label="Las dos opciones con mayor match">${two.map((x, i) => `<button role="radio" aria-checked="${i === picked}" data-pick="${i}" class="option"><strong>${Math.round(x.match)} %</strong><span><b>${esc(x.name)}</b><small>${esc(x.words)} · difiere ${gapDb(x.match)} en promedio${i === picked ? ' · elegida' : ''}</small>${heard === i ? '<em>♪ sonando ahora</em>' : ''}</span></button>`).join('')}</div>${listenBar()}${tie(two)}
+    <div class="options" role="radiogroup" aria-label="Las dos opciones con mayor match">${two.map((x, i) => `<button role="radio" aria-checked="${i === picked}" data-pick="${i}" class="option"><strong>${Math.round(x.match)} %</strong><span><b>${esc(x.name)}</b><small>${esc(x.words)} · difiere ${gapDb(x.match)} en promedio${i === picked ? ' · elegida' : ''}</small>${heard === i ? `<em>${!S.live || !S.status.connected ? '✓ puesta en el preset' : sent ? '♪ sonando en la pedalera' : 'enviando a la pedalera...'}</em>` : ''}</span></button>`).join('')}</div>${listenBar()}${tie(two)}
     <div class="form">${o.blend ? '' : `<div class="seg" role="radiogroup" aria-label="Canal donde se pone">${['A', 'B'].map(k => `<button role="radio" aria-checked="${slotPick === k}" data-slot="${k}">Canal ${k}</button>`).join('')}</div>`}<button class="main" id="use" ${busy ? 'disabled' : ''}>Usar opción ${picked + 1}</button>${LOCAL ? '' : `<button id="measure" ${busy || locked || !S.status.connected ? 'disabled' : ''}>Medir en mi pedalera</button><button id="guitar" ${busy || locked || !S.status.connected ? 'disabled' : ''}>Ajustar a mi guitarra</button>`}</div>
     ${zoneBars(o.zones)}${guide(v)}${o.achieved ? `<p class="note">Refuerzo logrado: ${o.achieved.map((a, i) => `${T.zones[i].toLowerCase()} ${a > 0 ? '+' : ''}${a} dB`).join(', ')}. Match con la captura sin refuerzos: ${o.original} %.</p>` : ''}
     <p class="note">Usar una opción cambia el ampli, la mezcla y el EQ del preset; tus demás efectos no se tocan.${LOCAL ? '' : ` Medir prueba cada opción en la pedalera por USB y afina los controles: son varios minutos de ruido, así que baja el volumen antes.${locked ? ' Está bloqueado en modo de solo lectura.' : ''}`}</p>
@@ -84,7 +88,7 @@ export function drawAmp() {
 
 const keep = () => { try { localStorage.nam = JSON.stringify(form); } catch {} };
 export async function loadFiles() { try { files = (await api('captures')).files.filter(f => /\.nam$/i.test(f)); } catch { files = []; } if (!files.includes(form.key)) form.key = files[0] || ''; }
-export async function loadView() { const v = (await api('view')).view; S.view = v; picked = 0; change = ''; if (v && before?.key === v.capture) { const now = Math.round(v.options[0].match), old = Math.round(before.match), what = before.eq !== v.eq ? (v.eq ? 'Con la corrección de EQ' : 'Sin la corrección de EQ') : 'Con este cambio'; change = before.profile !== undefined && before.profile !== S.status.profile ? (S.status.profile ? `Recalculado con las mediciones de tu GT-100: ${now} %. Antes decía ${old} %, con el modelo aproximado. El número nuevo es más confiable.` : `Recalculado sin tu perfil: ${now} %. Es menos confiable que el ${old} % de antes.`) : now === old ? `${what}: el mejor match sigue en ${now} %.` : `${what}: el mejor match pasó de ${old} % a ${now} % (${now > old ? '+' : '−'}${Math.abs(now - old)} puntos).`; } before = null; if (v) { form = { key: v.capture, dest: v.dest, eq: v.eq, levels: [...v.boost] }; slotPick = v.dest === 'B' ? 'B' : 'A'; } await estimate(); }
+export async function loadView() { const v = (await api('view')).view; S.view = v; picked = 0; heard = null; change = ''; if (v && before?.key === v.capture) { const now = Math.round(v.options[0].match), old = Math.round(before.match), what = before.eq !== v.eq ? (v.eq ? 'Con la corrección de EQ' : 'Sin la corrección de EQ') : 'Con este cambio'; change = before.profile !== undefined && before.profile !== S.status.profile ? (S.status.profile ? `Recalculado con las mediciones de tu GT-100: ${now} %. Antes decía ${old} %, con el modelo aproximado. El número nuevo es más confiable.` : `Recalculado sin tu perfil: ${now} %. Es menos confiable que el ${old} % de antes.`) : now === old ? `${what}: el mejor match sigue en ${now} %.` : `${what}: el mejor match pasó de ${old} % a ${now} % (${now > old ? '+' : '−'}${Math.abs(now - old)} puntos).`; } before = null; if (v) { form = { key: v.capture, dest: v.dest, eq: v.eq, levels: [...v.boost] }; slotPick = v.dest === 'B' ? 'B' : 'A'; } await estimate(); }
 let research = () => {};
 /** Carga o quita el perfil y, si ya había opciones, las vuelve a calcular. */
 export async function useProfile(file) {
@@ -99,14 +103,14 @@ export async function estimate() {
 export function watchAmp() {
   try { Object.assign(form, JSON.parse(localStorage.nam || '{}')); } catch {}
   const p = $('#panel'), redraw = () => changed('panel');
-  const look = b => { if (stopAudition()) changed('audition'); if (!form.key) return redraw(); return attempt(async () => { keep(); const was = S.view?.capture === form.key ? { key: form.key, match: S.view.options[0].match, eq: S.view.eq, profile: usedProfile } : null; await api('search', form); before = was; usedProfile = S.status.profile; change = ''; S.status.job = { kind: 'buscar', text: 'Preparando...', done: false }; redraw(); }, b); };
+  const look = b => { if (!form.key) return redraw(); return attempt(async () => { keep(); const was = S.view?.capture === form.key ? { key: form.key, match: S.view.options[0].match, eq: S.view.eq, profile: usedProfile } : null; await api('search', form); before = was; usedProfile = S.status.profile; change = ''; S.status.job = { kind: 'buscar', text: 'Preparando...', done: false }; redraw(); }, b); };
   research = look;
   p.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-    if (d.tab) { tab = d.tab; if (stopAudition()) changed('audition'); else redraw(); if (tab === 'nam' && !files) loadFiles().then(redraw); }
+    if (d.tab) { tab = d.tab; redraw(); if (tab === 'nam' && !files) loadFiles().then(redraw); }
     if (d.side) edit({ 'DIVIDER: MODE': +(d.side === 'AB'), ...(d.side === 'AB' ? { 'PREAMP A: ON/OFF': 1, 'PREAMP B: ON/OFF': 1 } : { 'DIVIDER: CH SELECT': +(d.side === 'B'), [`PREAMP ${d.side}: ON/OFF`]: 1 }) });
-    if (d.dest) { form.dest = d.dest; look(b); } if (d.pick) { picked = +d.pick; redraw(); attempt(() => audition(picked)); } if (d.slot) { slotPick = d.slot; redraw(); if (heard !== null) attempt(() => audition(picked)); }
-    if (b.id === 'mine2') attempt(() => audition(null)); if (b.id === 'flat') { form.levels = [0, 0, 0, 0]; keep(); redraw(); } if (b.id === 'again') look(b);
+    if (d.dest) { form.dest = d.dest; look(b); } if (d.pick) { picked = +d.pick; redraw(); attempt(() => choose(picked)); } if (d.slot) { slotPick = d.slot; redraw(); if (heard !== null) attempt(() => choose(picked)); }
+    if (b.id === 'mine2') { const was = base; put(was, null); base = null; toast('El preset volvió a como estaba.'); redraw(); } if (b.id === 'flat') { form.levels = [0, 0, 0, 0]; keep(); redraw(); } if (b.id === 'again') look(b);
     if (b.id === 'swap') { const v = {}; for (const x of T.params) if (x.path.startsWith('PREAMP A: ')) { const y = x.path.replace('PREAMP A', 'PREAMP B'); v[x.path] = get(y); v[y] = get(x.path); } v['MIXER: CH.A/B BALANCE'] = 100 - get('MIXER: CH.A/B BALANCE'); if (usedSides() !== 'AB') v['DIVIDER: CH SELECT'] = 1 - get('DIVIDER: CH SELECT'); edit(v); }
     if (b.id === 'search') look(b);
     if (b.id === 'forget') attempt(async () => { await api('forget', { key: form.key }); await loadFiles(); await loadView(); keep(); redraw(); }, b);
@@ -114,7 +118,7 @@ export function watchAmp() {
     if (b.id === 'measure') attempt(async () => { await api('measure'); S.status.job = { kind: 'medir', text: 'Empezando...', done: false }; redraw(); }, b);
     if (b.id === 'guitar') attempt(async () => { await api('guitar'); S.status.job = { kind: 'guitarra', text: 'Toca ahora...', done: false }; redraw(); }, b);
     if (b.id === 'stopjob') attempt(() => api('stop'), b);
-    if (b.id === 'use') attempt(async () => { const r = await api('apply', { patch: toHex(), index: picked, slot: slotPick }); S.estimate = r.estimate; tab = 'manual'; stopAudition(); replace(r.patch); document.dispatchEvent(new Event('usada')); toast(S.live ? 'Opción puesta. Ya suena en la pedalera.' : 'Opción puesta en el preset. Pulsa Probar para oírla.'); }, b);
+    if (b.id === 'use') attempt(async () => { if (heard !== picked) await choose(picked); tab = 'manual'; changed('panel'); toast(S.live ? 'Opción puesta. Ya suena en la pedalera.' : 'Opción puesta en el preset. Pulsa Probar para oírla.'); document.dispatchEvent(new Event('usada')); }, b);
   });
   p.addEventListener('input', e => {
     const x = e.target; if (x.id === 'balance') { edit({ 'MIXER: CH.A/B BALANCE': +x.value }, 'bal', 'knob'); x.previousElementSibling.textContent = `A ${100 - x.value} %`; x.nextElementSibling.textContent = `B ${x.value} %`; }
