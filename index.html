@@ -5,11 +5,17 @@
 <meta name="modo" content="telefono"><link rel="manifest" href="app.webmanifest"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"><title>Editor GT-100</title><link rel="icon" href="icono.svg"><link rel="stylesheet" href="estilo.css">
 </head>
 <body>
+<aside id="side" aria-label="Presets"></aside>
 <header>
-  <button id="open" class="preset" aria-haspopup="dialog"><span id="slot"></span><strong id="name">Cargando...</strong><span id="dirty" hidden>sin guardar</span></button>
+  <div class="deck" role="group" aria-label="Preset">
+    <button id="prev" class="icon" aria-label="Preset anterior" title="Preset anterior"></button>
+    <button id="open" class="preset"><span class="which"><small><span id="slot"></span><span id="dirty" hidden>sin guardar</span></small><strong id="name">Cargando...</strong></span><span class="chip"><span id="listicon"></span>Presets</span></button>
+    <button id="next" class="icon" aria-label="Preset siguiente" title="Preset siguiente"></button>
+  </div>
   <div class="tools">
+    <button id="rename" class="withicon"><span id="pencil"></span>Renombrar</button>
     <button id="undo" class="icon" aria-label="Deshacer" title="Deshacer"></button><button id="redo" class="icon" aria-label="Rehacer" title="Rehacer"></button>
-    <button id="menu" class="icon" aria-label="Más opciones" title="Más opciones" aria-haspopup="menu"></button>
+    <button id="menu" class="icon" aria-label="Descargar este preset" title="Descargar este preset" aria-haspopup="dialog"></button>
   </div>
   <div class="go">
     <button id="link" hidden>Conectar</button>
