@@ -68,6 +68,9 @@ export class Pedal {
   read(where, say) { return this.talk(() => this._read(where, say)); }
   async poll() { return this.talk(async () => { const a = await this.ask([...TEMP, 0, 0], 16), b = a && await this.ask([...TEMP, 6, 0x40], 2); if (!a) return false; this.current = nameOf(a); if (b) this.sound = b[0x40] ? 'A + B' : b[0x41] ? 'B' : 'A'; return true; }); }
 
+  /** Lee unos pocos interruptores y, al final, el nombre: así se sabe si eran de este preset. */
+  look(keys) { return this.talk(async () => { const out = {}; for (const k of keys) { const g = await this.ask([...TEMP, k >> 8, k & 255], 1, 1); if (g?.[k & 255] === undefined) return null; out[k] = g[k & 255]; } const a = await this.ask([...TEMP, 0, 0], 16, 1); if (!a || Object.keys(a).length < 16) return null; this.current = nameOf(a); return out; }); }
+
   async _feet() {
     const a = await this.ask([0, 0, 0, 0x40], 8), b = await this.ask([0, 0, 1, 0], 2), f = await this.ask([0, 0, 2, 0x60], 1); if (!a || !b) throw new Error('La pedalera no entregó el modo de los pedales.');
     const out = { fixed: f?.[0x60] ?? null }; for (const k in FEET) { const [p, at, ok] = FEET[k], v = (p ? b : a)[at]; out[k] = v === undefined ? null : v === ok; } return out;

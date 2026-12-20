@@ -32,6 +32,13 @@ const off = l => ({ [l.own ? l.k + ': FUNC' : l.k + ': ON/OFF']: 0 });
 const follow = (path, v) => { const out = {}; for (const foot of ALL) for (const l of links(foot)) if (l.path === path && get(l.lo) + get(l.hi) === 1 && get(l.lo) !== v) { out[l.lo] = v; out[l.hi] = 1 - v; } return out; };
 hooks.push(values => { let more = null; for (const k in values) if (/(: ON\/OFF|CH SELECT)$/.test(k) && !k.startsWith('ASSIGN')) more = { ...more, ...follow(k, +values[k]) }; return more ? { ...more, ...values } : values; });
 
+/** Interruptores de los bloques: primero los que mueve un pedal o un controlador MIDI en el preset `m`, después el resto. */
+export function switches(m = S.mem) {
+  const was = S.mem, feet = new Set(); S.mem = m;
+  try { for (const foot of ALL) for (const l of links(foot)) if (l.path) feet.add(l.path); for (const n of N) { const p = get(`ASSIGN${n}: ON/OFF`) && pathFrom('ASSIGN' + n); if (p && (p === 'DIVIDER: CH SELECT' || blocks().some(b => b.path === p))) feet.add(p); }
+    const all = blocks().map(b => b.path); return { feet: [...feet].map(p => T.by[p].a), rest: all.filter(p => !feet.has(p)).map(p => T.by[p].a) }; } finally { S.mem = was; }
+}
+
 /** Lo mismo para un preset completo que todavía no se abre. */
 export function realign(m) { const was = S.mem; S.mem = m; try { for (const b of blocks()) { const x = follow(b.path, get(b.path)); for (const k in x) { const p = T.by[k]; if (p.size === 1) m[p.a] = x[k]; else { m[p.a] = x[k] >> 7; m[p.a + 1] = x[k] & 127; } } } } finally { S.mem = was; } }
 

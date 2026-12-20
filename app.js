@@ -6,7 +6,7 @@ import { watchControls, closePop } from './controles.js';
 import { drawPanel, watchPanel } from './panel.js';
 import { watchAmp, loadFiles, loadView, estimate, ampForm, namNow, lastChange, useProfile, settle, arrived, quiet } from './ampli.js';
 import { toggleLine } from './curvas.js';
-import { watchPedals } from './pedales.js';
+import { watchPedals, switches } from './pedales.js';
 
 const still = (f, ms) => { let t; return () => { clearTimeout(t); t = setTimeout(f, ms); }; };
 const guess = still(estimate, 160), store = still(() => { try { localStorage.draft = JSON.stringify({ patch: toHex(), slot: S.slot, saved: S.saved }); localStorage.pendientes = JSON.stringify(S.drafts); } catch {} }, 400);
@@ -44,6 +44,7 @@ function drawBar() {
   const st = $('#status'); st.className = s.connected ? 'ok' : 'bad'; st.innerHTML = s.joining ? `<b>… Conectando.</b> ${esc(s.joining)}` : !s.connected ? `<b>✕ Sin pedalera.</b> ${esc(s.error || 'Buscando la GT-100...')} Puedes seguir editando.` : `<b>✓ Conectada${s.link === 'Bluetooth' ? ` por Bluetooth a ${esc(s.via)}` : ''}.</b> Suena: ${esc(s.current || '–')}${s.sound ? ` (${esc(s.sound)})` : ''}${s.demo ? ' · <b>pedalera simulada</b>' : ''}${s.readOnly ? ' · <b>solo lectura: Probar y WRITE están bloqueados</b>' : ''}`;
 }
 onChange(why => {
+  if (why === 'foot') { drawBar(); store(); if (small.matches) drawList(); drawChain(); if (!document.activeElement?.matches('input,select')) drawPanel(); return; }
   if (why === 'load') S.solo.clear();
   if (['edit', 'knob', 'chain', 'name', 'load', 'saved'].includes(why)) { if (why !== 'saved') settle(); track(why); } drawBar(); if (why === 'status') return; store(); if (small.matches && !['knob', 'panel'].includes(why)) drawList(); if (['load', 'saved'].includes(why)) follow();
   if (why === 'knob') { if (S.selected === 'amp') drawChain(); } else { closePop(); if (why !== 'panel' && why !== 'saved') drawChain(); if (why !== 'saved') drawPanel(); }
@@ -84,6 +85,7 @@ async function sync(back) {
 /** Ya se sabe en qué posición está lo que suena: compara con lo guardado ahí y con tus cambios pendientes. */
 async function adopt(slot) {
   waiting = false; const first = clean; clean = false; const b = fromHex((await api('read', { slot })).patch), mine = S.drafts[slot];
+  for (const k of switches(b).feet) if (!mine) b[k] = S.mem[k];       // pisado en la pedalera
   if (first && !mine && S.mem && !isDirty() && !alike(S.mem, b)) {       // cambios sin grabar hechos desde otro equipo
     const name = patchName(), heard = snapshot(), all = Array.from({ length: 200 }, (_, i) => S.names[i]?.name), sure = all.every(x => x !== undefined) && all.filter(x => x.trimEnd() === name).length === 1;
     const back = () => { stash(toHex(), name); replace(toHex(b), { slot, saved: true }); known = patchName(); toast(`${name} tenía cambios sin grabar. Volví a lo guardado en ${place(slot)}; hay copia en Respaldos.`); };
@@ -99,6 +101,20 @@ function follower(s, was) {
   if (!LOCAL || syncing || loading || sending || pending) return; if (!s.connected) { odd = 0; return; } if (!was.connected) return sync(known !== null);
   if (waiting && s.place != null && S.slot == null) return adopt(s.place).catch(() => {}); if (known === null || s.current === known || s.current === patchName()) { odd = 0; if (s.current === patchName()) known = s.current; return; }
   if (++odd > 1) { odd = 0; clean = false; sync(); }
+}
+
+// ---- lo que enciendes o apagas en la propia pedalera se ve aquí
+let turn = 0, pressing = false; addEventListener('pointerdown', () => pressing = true, true); for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => pressing = false, true);
+const steady = () => LOCAL && S.status.connected && S.live && !document.hidden && !syncing && !loading && !sending && !pending && !waiting && !S.leveling && !pressing && !temporary() && target == null && known === patchName();
+/** Pisar un pedal no es editar el preset: cambia lo que se ve, sin marcarlo como cambio por guardar. */
+function stepped(on, feet) {
+  const keys = Object.keys(on).map(Number).filter(k => S.mem[k] !== on[k]); if (!keys.length) return false; const touched = s => { const m = JSON.parse(s); for (const k of keys) if (feet.includes(k)) m[k] = on[k]; return JSON.stringify(m); };
+  const draft = S.drafts[slotKey()], clean = !isDirty(); for (const k of keys) S.mem[k] = on[k]; if (S.saved) S.saved = touched(S.saved); if (entry) { const m = JSON.parse(entry); for (const k of keys) m[k] = on[k]; entry = JSON.stringify(m); }
+  if (!clean || isDirty()) track('edit'); else if (draft) delete S.drafts[slotKey()]; lastSent = toHex(); changed('foot'); return true;
+}
+async function watchSwitches() {
+  try { if (steady()) { const { feet, rest } = switches(), keys = [...new Set([...feet, ...(S.status.scanning || !rest.length ? [] : [rest[turn++ % rest.length]])])], was = snapshot(); if (keys.length) { const { on } = await api('peek', { keys }); if (on && steady() && snapshot() === was) stepped(on, feet); } } } catch { /* se cortó o cambió: se vuelve a mirar */ }
+  setTimeout(watchSwitches, 350);
 }
 
 async function poll() {
@@ -195,13 +211,13 @@ function pendingList() {
 // ---- menú: descargas
 function menu() {
   const d = dialog(`<div class="dhead"><h2>Descargar este preset</h2><button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button></div><div class="list"><button id="tsl">Para BOSS TONE STUDIO (.tsl)</button><button id="syx">Como SysEx (.syx)</button></div>`);
-  const save = k => attempt(async () => { const r = await api('export', { patch: toHex(), format: k }, true), a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = (patchName().replace(/[^\w +()-]+/g, ' ').trim() || 'preset') + '.' + k; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); d.close(); });
+  const save = k => attempt(async () => { const r = await api('export', { patch: toHex(), format: k }, true), file = (patchName().replace(/[^\w +()-]+/g, ' ').trim() || 'preset') + '.' + k; if (APP) { if (await (await import('./nativo.js')).save(file, await r.blob())) { d.close(); toast('Archivo guardado.'); } return; } const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); d.close(); });
   $('#tsl').onclick = () => save('tsl'); $('#syx').onclick = () => save('syx');
 }
 
 function settings() {
   const p = S.status.profile, busy = S.status.job && !S.status.job.done;
-  const d = dialog(`<div class="dhead"><h2>Ajustes</h2><button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button></div><h3>Perfil de mi GT-100</h3><p class="${p ? 'tip' : 'warn'}">${p ? `<b>✓ Cargado.</b> ${esc(p)}.` : '<b>Sin perfil.</b> Emular NAM usa un modelo aproximado.'}</p><p class="note">Son las mediciones de tu pedalera. Mejoran las opciones que propone Emular NAM; no cambian tus presets.</p>
+  const d = dialog(`<div class="dhead"><h2>Ajustes</h2><button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button></div><h3>Perfil de mi GT-100</h3><p class="${p ? 'tip' : 'warn'}">${p ? `<b>✓ Cargado.</b> ${esc(p)}.` : '<b>Sin perfil.</b> Emular NAM usa un modelo aproximado.'}</p><p class="note">Son las mediciones de tu pedalera. Mejoran las opciones que propone Emular NAM; no cambian tus presets.</p>${APP ? `<p class="note">App instalada, versión ${esc(APP.version())}. Funciona sin internet y no tiene permiso para usarlo.</p>` : ''}
     <div class="form"><label class="file ${p ? '' : 'main'}">${p ? 'Cambiar perfil' : 'Cargar perfil'}<input type="file" id="myprofile" accept="${FILES}" aria-label="Cargar el perfil de mi GT-100" ${busy ? 'disabled' : ''}></label>${p ? `<button id="dropprofile" ${busy ? 'disabled' : ''}>Quitar</button>` : ''}</div>${busy ? '<p class="note">Espera a que termine el cálculo para cambiarlo.</p>' : ''}`);
   $('#myprofile').onchange = e => { const f = e.target.files[0]; if (f) attempt(async () => { await useProfile(f); settings(); }); }; if ($('#dropprofile')) $('#dropprofile').onclick = e => attempt(async () => { await useProfile(null); d.close(); }, e.target);
 }
@@ -226,6 +242,10 @@ async function renew() {
   try { const r = await sw.register('sw.js'), see = w => w && sw.controller && (w.state === 'installed' ? offer(w) : w.addEventListener('statechange', () => w.state === 'installed' && offer(w))); r.addEventListener('updatefound', () => see(r.installing)); see(r.waiting ?? r.installing); const late = () => document.hidden || r.update().catch(() => {}); document.addEventListener('visibilitychange', late); await Promise.race([r.update(), new Promise(x => setTimeout(x, 2500))]); for (let i = 0; i < 60 && sw.controller && r.installing; i++) await new Promise(x => setTimeout(x, 100)); } catch {}
 }
 
+// ---- app instalada: el botón Atrás de Android
+const APP = LOCAL ? globalThis.AndroidGT : null;
+if (APP) globalThis.__back = () => { const d = $('#dialog'); if (d.open) { d.close(); return true; } if (!$('#pop').hidden) { closePop(); return true; } if (S.screen === 'block') { closeBlock(); return true; } return false; };
+
 // ---- arranque
 async function start() {
   $('#undo').innerHTML = icon('undo', 20); $('#redo').innerHTML = icon('redo', 20); $('#menu').innerHTML = icon('save', 20); $('#config').innerHTML = icon('gear', 20); $('#config').hidden = !LOCAL; $('#config').onclick = settings; $('#pencil').innerHTML = icon('pencil', 18); $('#prev').innerHTML = icon('left', 22); $('#next').innerHTML = icon('right', 22); $('#listicon').innerHTML = icon('list', 18); dock(); wide.addEventListener('change', dock);
@@ -237,7 +257,7 @@ async function start() {
   $('#chain .tile.sel')?.scrollIntoView({ inline: 'center', block: 'nearest' }); $('#open').onclick = library; $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1); $('#menu').onclick = menu; $('#rename').onclick = rename; $('#undo').onclick = undo; $('#redo').onclick = redo; $('#write').onclick = write; $('#pending').onclick = pendingList;
   $('#foot').onclick = e => { const f = e.target.closest('[data-foot]')?.dataset.foot; if (f === 'back') closeBlock(); if (f === 'use') $('#use')?.click(); if (f === 'again') $('#again')?.click(); if (f === 'drop') { const was = JSON.parse(entry); closeBlock(); replace(toHex(was)); toast('Cambios de este bloque descartados.'); } };
   document.addEventListener('usada', closeBlock); $('#list').onclick = e => { const f = e.target.closest('[data-flip]'), o = e.target.closest('[data-open]'); if (f?.dataset.flip === 'amp') flipAmp(); else if (f) { const sw = switchOf(+f.dataset.flip); edit({ [sw]: get(sw) ? 0 : 1 }); } else if (o) openBlock(o.dataset.open === 'amp' ? 'amp' : +o.dataset.open); };
-  if (LOCAL) { $('#link').onclick = async () => (await local).connectDialog(); renew().finally(() => local.then(l => l.auto())); }
+  if (LOCAL) { $('#link').onclick = async () => (await local).connectDialog(); (APP ? Promise.resolve() : renew()).finally(() => local.then(l => l.auto())); watchSwitches(); }
   $('#test').onclick = e => attempt(async () => { await api('test', { patch: toHex(), slot: S.slot }); known = patchName(); S.status.canUndo = true; drawBar(); toast('Suena en la pedalera, sin guardar. Para conservarlo, pulsa WRITE.'); }, e.currentTarget).then(drawBar);
   $('#back').onclick = e => attempt(async () => { S.live = $('#live').checked = false; const r = await api('undo'); known = r.name; S.status.canUndo = false; toast(`Volvió ${r.name}, como sonaba antes. Tus cambios siguen en la app${LOCAL ? ': enciende En vivo para oírlos' : ''}.`); }, e.currentTarget).then(drawBar);
   $('#live').onchange = e => { S.live = e.target.checked; if (LOCAL) localStorage.vivo = S.live ? 'si' : 'no'; drawBar(); if (S.live) sendLive(); if (S.selected === 'amp') drawPanel(); };
