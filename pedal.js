@@ -29,7 +29,7 @@ const nameOf = m => Array.from({ length: 16 }, (_, i) => String.fromCharCode(m[i
 
 export class Pedal {
   constructor(params) { this.layout = new Layout(params); this.link = null; this.inbox = []; this.size = 128; this.queue = Promise.resolve(); this.before = null; this.current = ''; this.sound = ''; this.onclose = () => {}; this.heard = 0; }
-  attach(link) { this.detach(); this.link = link; this.size = 128; this.before = null; link.onmessage = m => { this.heard++; this.inbox.push(m); this.bell?.(); }; link.onclose = () => { this.link = null; this.bell?.(); this.onclose(link); }; }
+  attach(link) { this.detach(); this.link = link; this.trusted = false; this.size = 128; this.before = null; link.onmessage = m => { this.heard++; this.inbox.push(m); this.bell?.(); }; link.onclose = () => { this.link = null; this.bell?.(); this.onclose(link); }; }
   detach() { const l = this.link; this.link = null; l?.close(); }
   /** Un pedido a la vez: las respuestas no se mezclan. */
   talk(work) { const run = this.queue.then(() => { if (!this.link) throw new Error('Sin conexión con la pedalera. Pulsa Conectar.'); return work(); }); this.queue = run.catch(() => {}); return run; }
@@ -74,7 +74,10 @@ export class Pedal {
   test(mem) { return this.talk(() => this._test(mem)); }
   async _test(mem) { const now = await this._read(), old = this.before || now; this.before = old; const d = this.differ(mem, now); if (d.length) { const left = await this._put(mem, TEMP); if (left.length > 8) throw new Error(`La pedalera no aceptó ${left.length} ajustes. Vuelve a probar.`); } this.current = nameOf(mem); return d.length; }
   undoTest() { return this.talk(async () => { if (!this.before) throw new Error('No hay nada que devolver: no has cargado pruebas.'); const old = this.before; await this._test(old); this.before = null; return old; }); }
-  tweak(mem, keys) { return this.talk(async () => { const all = new Set(keys); if (keys.some(k => k >= 0x720 && k < 0x734)) for (let i = 0; i < 20; i++) all.add(0x720 + i); for (const p of this.layout.params) if (p.size === 2 && (all.has(p.a) || all.has(p.a + 1))) { all.add(p.a); all.add(p.a + 1); } const part = {}; for (const k of all) part[k] = mem[k]; await this._send(part, TEMP); }); }
+  tweak(mem, keys) { return this.talk(async () => { const all = new Set(keys); if (keys.some(k => k >= 0x720 && k < 0x734)) for (let i = 0; i < 20; i++) all.add(0x720 + i); for (const p of this.layout.params) if (p.size === 2 && (all.has(p.a) || all.has(p.a + 1))) { all.add(p.a); all.add(p.a + 1); } const part = {}; for (const k of all) part[k] = mem[k]; await this._send(part, TEMP);
+    if (this.trusted && keys.length <= 60) return;       // el primer cambio de cada conexión y los grandes se comprueban leyendo
+    const pages = [...new Set([...all].map(k => k >> 8))], left = async () => { await wait(150); const now = {}; for (const p of pages) { const g = await this.page(TEMP, p); for (const k in g) now[p * 256 + +k] = g[k]; } return Object.keys(part).map(Number).filter(k => now[k] !== part[k] && (k in now || this.layout.known.has(k))); };
+    if ((await left()).length) { this.size = 32; await this._send(part, TEMP); const n = (await left()).length; if (n) throw new Error(`La GT-100 no aplicó ${n} de los cambios. Revisa el cable entre el transmisor y su MIDI IN.`); } this.trusted = true; }); }
   write(slot, mem, expected, backup) {
     return this.talk(async () => {
       if (!(slot >= 0 && slot < 200)) throw new Error('Las posiciones P son de fábrica y no se pueden modificar. Elige una U.'); if (this.layout.missing(mem)) throw new Error('El preset está incompleto.'); checkChain(mem);

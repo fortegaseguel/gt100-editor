@@ -4,7 +4,7 @@ import { icon, GROUPS, OWN, FX, fxInfo, BLOCKS } from './iconos.js';
 import { drawChain, watchDrag, wasDrag, assign, switchOf, drawList } from './cadena.js';
 import { watchControls, closePop } from './controles.js';
 import { drawPanel, watchPanel } from './panel.js';
-import { watchAmp, loadFiles, loadView, estimate, ampForm, namNow, lastChange } from './ampli.js';
+import { watchAmp, loadFiles, loadView, estimate, ampForm, namNow, lastChange, useProfile, stopAudition } from './ampli.js';
 import { toggleLine } from './curvas.js';
 
 const still = (f, ms) => { let t; return () => { clearTimeout(t); t = setTimeout(f, ms); }; };
@@ -24,10 +24,10 @@ export function openBlock(id) {
   S.selected = id; if (small.matches && S.screen !== 'block') { entry = snapshot(); chainAt = scrollY; history.pushState({ block: 1 }, ''); screen('block'); } drawChain(); drawPanel(); drawFoot(); if (small.matches) scrollTo(0, 0);
 }
 const closeBlock = () => S.screen === 'block' && history.back();
-addEventListener('popstate', () => { if (S.screen !== 'block') return; screen('chain'); entry = null; closePop(); drawChain(); drawList(); scrollTo(0, chainAt); });
+addEventListener('popstate', () => { if (S.screen !== 'block') return; screen('chain'); entry = null; closePop(); if (stopAudition()) changed('audition'); drawChain(); drawList(); scrollTo(0, chainAt); });
 function drawFoot() {
   if (S.screen !== 'block' || !small.matches) return; const n = S.selected === 'amp' ? namNow() : null, j = n?.busy;
-  const html = j ? `<button data-foot="back">Volver</button><div class="job" role="status"><b>Calculando${j.progress ? ` ${Math.round(j.progress * 100)} %` : '...'}</b><progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress></div>` : n ? `<button data-foot="back">Volver</button>${n.pick ? `<button class="main" data-foot="use">Usar opción ${n.pick.n} (${n.pick.match} %)</button>` : ''}` : `${entry && snapshot() !== entry ? '<button data-foot="drop">Descartar cambios</button>' : ''}<button class="main" data-foot="back">✓ Listo</button>`;
+  const html = j ? `<button data-foot="back">Volver</button><div class="job" role="status"><b>Calculando${j.progress ? ` ${Math.round(j.progress * 100)} %` : '...'}</b><progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress></div>` : n ? `<button data-foot="back">Volver</button>${n.redo ? '<button class="main" data-foot="again">Recalcular opciones</button>' : n.pick ? `<button class="main" data-foot="use">Usar opción ${n.pick.n} (${n.pick.match} %)</button>` : ''}` : `${entry && snapshot() !== entry ? '<button data-foot="drop">Descartar cambios</button>' : ''}<button class="main" data-foot="back">✓ Listo</button>`;
   const el = $('#foot'); if (el.dataset.now !== html) { el.innerHTML = html; el.dataset.now = html; }
   $('#topname').innerHTML = `<b>${esc(patchName() || '(sin nombre)')}</b><small>${!S.status.connected ? '✕ sin pedalera' : syncing ? 'sincronizando...' : S.live ? '✓ en vivo' : 'en vivo apagado'}</small>`;
 }
@@ -43,7 +43,7 @@ function drawBar() {
   const st = $('#status'); st.className = s.connected ? 'ok' : 'bad'; st.innerHTML = s.joining ? `<b>… Conectando.</b> ${esc(s.joining)}` : !s.connected ? `<b>✕ Sin pedalera.</b> ${esc(s.error || 'Buscando la GT-100...')} Puedes seguir editando.` : `<b>✓ Conectada${s.link === 'Bluetooth' ? ` por Bluetooth a ${esc(s.via)}` : ''}.</b> Suena: ${esc(s.current || '–')}${s.sound ? ` (${esc(s.sound)})` : ''}${s.demo ? ' · <b>pedalera simulada</b>' : ''}${s.readOnly ? ' · <b>solo lectura: Probar y WRITE están bloqueados</b>' : ''}`;
 }
 onChange(why => {
-  if (['edit', 'knob', 'chain', 'name', 'load', 'saved'].includes(why)) track(why); drawBar(); if (why === 'status') return; store(); if (small.matches && !['knob', 'panel'].includes(why)) drawList(); if (['load', 'saved'].includes(why)) follow();
+  if (['edit', 'knob', 'chain', 'name', 'load', 'saved'].includes(why)) { stopAudition(); track(why); } drawBar(); if (why === 'status') return; store(); if (small.matches && !['knob', 'panel'].includes(why)) drawList(); if (['load', 'saved'].includes(why)) follow();
   if (why === 'knob') { if (S.selected === 'amp') drawChain(); } else { closePop(); if (why !== 'panel' && why !== 'saved') drawChain(); if (why !== 'saved') drawPanel(); }
   if (!['panel', 'saved', 'name'].includes(why)) guess(); if (S.live && !['panel', 'saved'].includes(why)) sendLive();
 });
@@ -52,7 +52,7 @@ onChange(why => {
 let sending = false, pending = false;
 async function sendLive() {
   if (LOCAL && (!S.status.connected || syncing)) return; if (sending) { pending = true; return; } sending = true; const name = patchName();
-  try { await api('tweak', { patch: toHex(), slot: S.slot }); known = name; if (LOCAL) S.status.canUndo = (await state()).canUndo; drawBar(); } catch (e) { S.live = false; $('#live').checked = false; toast('En vivo se apagó: ' + e.message, 'bad'); } sending = false; if (pending && S.live) { pending = false; sendLive(); }
+  try { await api('tweak', { patch: S.audition ?? toHex(), slot: S.slot }); known = name; if (LOCAL) S.status.canUndo = (await state()).canUndo; drawBar(); } catch (e) { S.live = false; $('#live').checked = false; toast('En vivo se apagó: ' + e.message, 'bad'); } sending = false; if (pending && S.live) { pending = false; sendLive(); }
 }
 
 // ---- sincronizar: al conectar, y cuando cambias de preset en la pedalera, se abre lo que está sonando
@@ -131,7 +131,8 @@ async function load() {
 // ---- archivos y respaldos
 const take = r => { waiting = false; replace(r.patch, { slot: null }); $('#dialog').close(); toast(`Abierto: ${r.name}. Aún no está en la pedalera.`); };
 function choose(title, note, rows, pick) { const d = dialog(`<div class="dhead"><h2>${title}</h2><button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button></div>${note ? `<p class="note">${note}</p>` : ''}<div class="list">${rows.map((r, i) => `<button data-i="${i}">${esc(r)}</button>`).join('') || '<p>Aún no hay respaldos.</p>'}</div>`); d.querySelectorAll('[data-i]').forEach(b => b.onclick = () => pick(+b.dataset.i, b)); }
-const openFile = f => attempt(async () => { const { patches } = await api('import', f); if (patches.length === 1) return take(patches[0]); choose('Elige un preset', '', patches.map(p => p.name || '(sin nombre)'), i => take(patches[i])); });
+const isProfile = async f => LOCAL && /\.json$/i.test(f.name) && (await f.text()).includes('tonelab-gt100-perfil');
+const openFile = f => attempt(async () => { if (await isProfile(f)) { $('#dialog').close(); return useProfile(f); } const { patches } = await api('import', f); if (patches.length === 1) return take(patches[0]); choose('Elige un preset', '', patches.map(p => p.name || '(sin nombre)'), i => take(patches[i])); });
 const backups = () => attempt(async () => { const { files } = await api('backups'); choose('Respaldos', 'Lo que había en cada posición antes de guardar encima.', files.map(f => f.replace(/\.syx$/, '')), (i, b) => attempt(async () => take(await api('backup', { file: files[i] })), b)); });
 
 // ---- nombre y WRITE
@@ -175,6 +176,13 @@ function menu() {
   $('#tsl').onclick = () => save('tsl'); $('#syx').onclick = () => save('syx');
 }
 
+function settings() {
+  const p = S.status.profile, busy = S.status.job && !S.status.job.done;
+  const d = dialog(`<div class="dhead"><h2>Ajustes</h2><button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button></div><h3>Perfil de mi GT-100</h3><p class="${p ? 'tip' : 'warn'}">${p ? `<b>✓ Cargado.</b> ${esc(p)}.` : '<b>Sin perfil.</b> Emular NAM usa un modelo aproximado.'}</p><p class="note">Son las mediciones de tu pedalera. Mejoran las opciones que propone Emular NAM; no cambian tus presets.</p>
+    <div class="form"><label class="file ${p ? '' : 'main'}">${p ? 'Cambiar perfil' : 'Cargar perfil'}<input type="file" id="myprofile" accept="${FILES}" aria-label="Cargar el perfil de mi GT-100" ${busy ? 'disabled' : ''}></label>${p ? `<button id="dropprofile" ${busy ? 'disabled' : ''}>Quitar</button>` : ''}</div>${busy ? '<p class="note">Espera a que termine el cálculo para cambiarlo.</p>' : ''}`);
+  $('#myprofile').onchange = e => { const f = e.target.files[0]; if (f) attempt(async () => { await useProfile(f); settings(); }); }; if ($('#dropprofile')) $('#dropprofile').onclick = e => attempt(async () => { await useProfile(null); d.close(); }, e.target);
+}
+
 // ---- elegir efecto
 export function palette(only = null) {
   const types = T.by['FX2: FX TYPE'].enum, can = only === 5 ? T.by['FX1: FX TYPE'].enum : types;
@@ -189,19 +197,19 @@ export function palette(only = null) {
 
 // ---- arranque
 async function start() {
-  $('#undo').innerHTML = icon('undo', 20); $('#redo').innerHTML = icon('redo', 20); $('#menu').innerHTML = icon('save', 20); $('#pencil').innerHTML = icon('pencil', 18); $('#prev').innerHTML = icon('left', 22); $('#next').innerHTML = icon('right', 22); $('#listicon').innerHTML = icon('list', 18); dock(); wide.addEventListener('change', dock);
+  $('#undo').innerHTML = icon('undo', 20); $('#redo').innerHTML = icon('redo', 20); $('#menu').innerHTML = icon('save', 20); $('#config').innerHTML = icon('gear', 20); $('#config').hidden = !LOCAL; $('#config').onclick = settings; $('#pencil').innerHTML = icon('pencil', 18); $('#prev').innerHTML = icon('left', 22); $('#next').innerHTML = icon('right', 22); $('#listicon').innerHTML = icon('list', 18); dock(); wide.addEventListener('change', dock);
   if (history.state?.block) history.replaceState(null, ''); screen('chain'); small.addEventListener('change', () => { screen('chain'); drawList(); drawPanel(); }); $('#backicon').innerHTML = icon('left', 20); $('#toChain').onclick = closeBlock; S.live = LOCAL && localStorage.vivo !== 'no';
   try { S.drafts = JSON.parse(localStorage.pendientes || '{}') || {}; } catch {}
   await loadTable(); const list = document.createElement('datalist'); list.id = 'targets'; list.innerHTML = T.targets.map(t => `<option value="${esc(t)}">`).join(''); document.body.append(list);
   watchControls(); watchPanel(); watchAmp(); watchDrag(); let draft = null; try { draft = JSON.parse(localStorage.draft || 'null'); } catch {}
   if (draft) { replace(draft.patch, { slot: draft.slot, first: true }); S.saved = draft.saved; } else { let r; try { r = await api('read'); } catch { r = await api('blank'); } replace(r.patch, { slot: r.slot ?? null, saved: true, first: true }); }
   $('#chain .tile.sel')?.scrollIntoView({ inline: 'center', block: 'nearest' }); $('#open').onclick = library; $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1); $('#menu').onclick = menu; $('#rename').onclick = rename; $('#undo').onclick = undo; $('#redo').onclick = redo; $('#write').onclick = write; $('#pending').onclick = pendingList;
-  $('#foot').onclick = e => { const f = e.target.closest('[data-foot]')?.dataset.foot; if (f === 'back') closeBlock(); if (f === 'use') $('#use')?.click(); if (f === 'drop') { const was = JSON.parse(entry); closeBlock(); replace(toHex(was)); toast('Cambios de este bloque descartados.'); } };
+  $('#foot').onclick = e => { const f = e.target.closest('[data-foot]')?.dataset.foot; if (f === 'back') closeBlock(); if (f === 'use') $('#use')?.click(); if (f === 'again') $('#again')?.click(); if (f === 'drop') { const was = JSON.parse(entry); closeBlock(); replace(toHex(was)); toast('Cambios de este bloque descartados.'); } };
   document.addEventListener('usada', closeBlock); $('#list').onclick = e => { const f = e.target.closest('[data-flip]'), o = e.target.closest('[data-open]'); if (f) { const sw = switchOf(+f.dataset.flip); edit({ [sw]: get(sw) ? 0 : 1 }); } else if (o) openBlock(o.dataset.open === 'amp' ? 'amp' : +o.dataset.open); };
   if (LOCAL) { $('#link').onclick = async () => (await local).connectDialog(); navigator.serviceWorker?.register('sw.js').catch(() => {}); local.then(l => l.auto()); }
   $('#test').onclick = e => attempt(async () => { await api('test', { patch: toHex(), slot: S.slot }); known = patchName(); S.status.canUndo = true; drawBar(); toast('Suena en la pedalera, sin guardar. Para conservarlo, pulsa WRITE.'); }, e.currentTarget).then(drawBar);
   $('#back').onclick = e => attempt(async () => { S.live = $('#live').checked = false; const r = await api('undo'); known = r.name; S.status.canUndo = false; toast(`Volvió ${r.name}, como sonaba antes. Tus cambios siguen en la app${LOCAL ? ': enciende En vivo para oírlos' : ''}.`); }, e.currentTarget).then(drawBar);
-  $('#live').onchange = e => { S.live = e.target.checked; if (LOCAL) localStorage.vivo = S.live ? 'si' : 'no'; drawBar(); if (S.live) sendLive(); };
+  $('#live').onchange = e => { S.live = e.target.checked; if (LOCAL) localStorage.vivo = S.live ? 'si' : 'no'; drawBar(); if (S.live) sendLive(); if (S.selected === 'amp') drawPanel(); };
   $('#chain').addEventListener('click', e => { if (wasDrag()) return; if (e.target.closest('#add')) return palette(); const b = e.target.closest('[data-open]'); if (!b) return; const id = b.dataset.open; openBlock(/^\d+$/.test(id) ? +id : id); });
   $('#chain').addEventListener('dblclick', e => { const sw = switchOf(+e.target.closest('.tile')?.dataset.id); if (sw) edit({ [sw]: get(sw) ? 0 : 1 }); });
   $('#panel').addEventListener('click', e => { if (e.target.closest('#fxtype')) palette(S.selected); }); $('#panel').addEventListener('change', e => { if (e.target.dataset.line) { toggleLine(e.target.dataset.line); drawPanel(); } });
