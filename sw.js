@@ -1,5 +1,5 @@
 // Guarda la app completa en el teléfono: después de la primera visita abre sin internet.
-const NAME = 'gt100-6f0333c5e5', FILES = ["./", "ampli.js", "app.js", "app.webmanifest", "cadena.js", "controles.js", "curvas.js", "demo.js", "estilo.css", "icono-192.png", "icono-512.png", "icono.svg", "iconos.js", "index.html", "local.js", "midi.js", "nucleo.js", "panel.js", "pedal.js", "tabla.json"];
+const NAME = 'gt100-9741ed57b2', FILES = ["./", "ampli.js", "app.js", "app.webmanifest", "cadena.js", "calco.js", "controles.js", "curvas.js", "demo.js", "estilo.css", "icono-192.png", "icono-512.png", "icono.svg", "iconos.js", "index.html", "local.js", "midi.js", "nam.js", "nucleo.js", "panel.js", "pedal.js", "senal.bin", "tabla.json", "trabajo.js"];
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('gt100-') && k !== NAME).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => { if (e.request.method === 'GET' && new URL(e.request.url).origin === location.origin) e.respondWith(caches.open(NAME).then(c => c.match(e.request, { ignoreSearch: true })).then(r => r || fetch(e.request))); });

@@ -2,6 +2,8 @@
 import { T, fromHex, toHex, dialog, $, toast, esc } from './nucleo.js';
 import { Pedal, base, place, parse, sysex, Layout, TEMP, checkChain, diff } from './pedal.js';
 import { Bluetooth, Ports } from './midi.js';
+import { setup, Profile, optionBytes, estimate, anchorOf, listen } from './calco.js';
+import { extract } from './nam.js';
 
 let pedal, link = null, error = '', scanning = false, found = null, live = null, busy = 0, demo = false, names = {}; const pages = {};
 const keep = (k, v) => localStorage.setItem(k, JSON.stringify(v)), recall = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -9,8 +11,8 @@ const nameOf = m => Array.from({ length: 16 }, (_, i) => String.fromCharCode(m[i
 const ampOf = m => { const t = T.by['PREAMP A: TYPE'].enum; return t[m[0x51]] ?? `código ${m[0x51]}`; };
 const whole = mem => { if (pedal.layout.missing(mem)) throw new Error('El preset está incompleto.'); checkChain(mem); return mem; };
 
-export async function table() { const t = await (await fetch('tabla.json')).json(); pedal = new Pedal(t.params); pedal.onclose = lost; names = { ...t.factory, ...recall('nombres', {}) }; return t; }
-export function state() { return { connected: !!link, error: error || 'Pulsa Conectar para usar la pedalera.', current: pedal.current.trimEnd(), sound: pedal.sound, place: found, readOnly: false, demo, names: Object.keys(names).length, scanning, canUndo: !!pedal.before, job: null, link: link?.kind }; }
+export async function table() { const t = await (await fetch('tabla.json')).json(); pedal = new Pedal(t.params); pedal.onclose = lost; setup(t.calco); calibration = recall('perfil', null); useProfile(); result = recall('calco', null); names = { ...t.factory, ...recall('nombres', {}) }; return t; }
+export function state() { return { connected: !!link, error: error || 'Pulsa Conectar para usar la pedalera.', current: pedal.current.trimEnd(), sound: pedal.sound, place: found, readOnly: false, demo, names: Object.keys(names).length, scanning, canUndo: !!pedal.before, job: job && { ...job }, profile: profile?.summary ?? '', link: link?.kind }; }
 
 // ---- conexión
 export async function connect(made) {
@@ -63,6 +65,22 @@ function backup(slot, mem) {
   try { keep(key(), all.slice(0, 400)); } catch { throw new Error('No hay espacio para el respaldo en el teléfono, así que no se escribió nada.'); } return all[0].file;
 }
 
+// ---- emular una captura NAM: se calcula en segundo plano, en este teléfono
+let calibration = null, profile = null, result = null, anchor = null, job = null, worker = null; const raw = {}, heard = () => recall('capturas', {});
+function useProfile() { profile = calibration ? new Profile(calibration.samples) : null; listen(calibration?.guitar_curve); }
+const getter = mem => k => { const p = T.by[k]; return p.size === 1 ? mem[p.a] : mem[p.a] * 128 + mem[p.a + 1]; }, guess = mem => result ? estimate(getter(mem), profile, result.goal, anchor) : null;
+function keepSafe(k, v) { try { keep(k, v); } catch { throw new Error('No queda espacio en el teléfono. Quita alguna captura o respaldo.'); } }
+function look({ key, levels, dest, eq }) {
+  if (job && !job.done) throw new Error('Ya hay una búsqueda en curso.'); const an = heard()[key]; if (!an && !raw[key]) throw new Error('Esa captura ya no está. Cárgala de nuevo.');
+  const mine = job = { id: Date.now(), kind: 'buscar', text: 'Preparando la captura...', progress: 0, done: false, error: null }, end = error => { mine.done = true; mine.error = error; worker?.terminate(); worker = null; };
+  worker = new Worker(new URL('./trabajo.js', import.meta.url), { type: 'module' }); worker.onerror = () => end('No se pudo leer la captura en este teléfono.');
+  worker.onmessage = ({ data: d }) => {
+    if (d.error) return end(d.error); if (d.text) Object.assign(mine, d);
+    try { if (d.an) { keepSafe('capturas', { ...heard(), [key]: d.an }); delete raw[key]; } if (d.found) { d.found.view.capture = key; d.found.picks.length = Math.min(2, d.found.picks.length); result = d.found; anchor = null; keepSafe('calco', result); end(null); } } catch (e) { end(e.message); }
+  };
+  worker.postMessage({ data: T.calco, capture: an ? null : { name: key.split('/').pop().replace(/\.nam$/i, ''), text: raw[key] }, an, levels, dest, eq, calibration }); return {};
+}
+
 const A = {
   async read({ slot = null }) { if (slot !== null) { const m = await pedal.read(base(slot)); return answer(m, { slot }); } const m = await pedal.read(); live = { ...m }; found = await locate(m); return answer(m, { slot: found }); },
   names: () => ({ names, done: !scanning }), blank: () => ({ patch: T.blank, name: 'NUEVO' }),
@@ -73,6 +91,20 @@ const A = {
   backups: () => ({ files: recall(key(), []).map(x => x.file) }), backup({ file }) { const x = recall(key(), []).find(x => x.file === file); if (!x) throw new Error('Ese respaldo no existe.'); return answer(whole(fromHex(x.patch))); },
   async export({ patch, format }) { const m = whole(fromHex(patch)); return new Response(format === 'tsl' ? toTsl(m) : toBytes(m)); },
   async import(file) { const raw = new Uint8Array(await file.arrayBuffer()); return { patches: (raw[0] === 0xF0 ? [fromSyx(raw)] : fromTsl(new TextDecoder().decode(raw))).map(m => answer(m)) }; },
-  captures: () => ({ files: [] }), view: () => ({ view: null }), estimate: () => ({ estimate: null }),
+  captures: () => ({ files: [...new Set([...Object.keys(raw), ...Object.keys(heard())])] }), view: () => ({ view: result?.view ?? null }), estimate: ({ patch }) => ({ estimate: guess(fromHex(patch)) }), search: look,
+  async upload(file) {
+    const text = await file.text(); let m; try { m = JSON.parse(text); } catch { throw new Error(/\.wav$/i.test(file.name) ? 'Ese archivo es un gabinete (IR), no un ampli. Elige una captura .nam.' : 'Ese archivo no es una captura NAM (.nam).'); }
+    extract(m); const key = 'telefono/' + file.name.replaceAll('/', ' '), all = heard(); delete all[key]; keepSafe('capturas', all); raw[key] = text; return { key };
+  },
+  forget({ key }) { if (job && !job.done) throw new Error('Espera a que termine la búsqueda.'); const all = heard(); delete all[key]; delete raw[key]; keep('capturas', all); if (result?.view.capture === key) { result = anchor = null; keep('calco', null); } return {}; },
+  async profile({ file, remove }) {
+    let next = null; if (!remove) { let d; try { d = JSON.parse(await file.text()); } catch {} const s = d?.calibration?.samples; if (d?.format !== 'tonelab-gt100-perfil' || !s || !Object.keys(s).length) throw new Error('Ese archivo no es un perfil de calibración de ToneLab.'); if (d.bands_hz?.length !== T.calco.bands.length || Object.values(s).some(x => x.curve?.length !== T.calco.bands.length)) throw new Error('El perfil usa otras bandas de frecuencia.'); next = { samples: s, guitar_curve: d.calibration.guitar_curve ?? null }; }
+    keepSafe('perfil', next); calibration = next; anchor = null; useProfile(); return { profile: profile?.summary ?? '' };
+  },
+  apply({ patch, index, slot }) {
+    const pick = result?.picks[index]; if (!pick) throw new Error('Primero busca opciones para una captura.'); const mem = whole(fromHex(patch)), s = slot === 'B' ? 'B' : 'A', set = (k, v) => mem[T.by[k].a] = v; Object.assign(mem, optionBytes(pick, s, getter(mem)(`PREAMP ${s}: LEVEL`) || 50)); for (const c of pick.s.other ? 'AB' : s) set(`PREAMP ${c}: SOLO SW`, 0);
+    let order = Array.from({ length: 20 }, (_, i) => mem[0x720 + i]); for (const [pre, a, b] of [[2, 17, 18], [3, 18, 19]]) if (!(order.indexOf(a) < order.indexOf(pre) && order.indexOf(pre) < order.indexOf(b))) { order = order.filter(x => x !== pre); order.splice(order.indexOf(a) + 1, 0, pre); } order.forEach((x, i) => mem[0x720 + i] = x);
+    anchor = anchorOf(getter(mem), profile, pick.curve); return answer(whole(mem), { estimate: guess(mem) });
+  },
 };
-export async function call(name, body) { const f = A[name]; if (!f) throw new Error('Eso solo está en la versión de computador.'); busy++; try { return await f(body); } finally { busy--; } }
+export async function call(name, body) { const f = A[name.split('?')[0]]; if (!f) throw new Error('Eso solo está en la versión de computador.'); busy++; try { return await f(body); } finally { busy--; } }

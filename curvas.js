@@ -1,8 +1,9 @@
 // Gráfico de la captura y las opciones. Cada línea se distingue por trazo, marca y nombre, no solo por color.
 import { T, esc } from './nucleo.js';
-const W = 760, H = 300, L = 44, B = 30, STYLE = [['#8fd0ff', '', 'circle'], ['#ffb454', '9 5', 'square'], ['#e8e2ff', '2 5', 'triangle'], ['#b5c0c8', '12 4 2 4', 'diamond']], hidden = new Set();
+let W = 760, H = 300; const L = 40, B = 30, STYLE = [['#8fd0ff', '', 'circle'], ['#ffb454', '9 5', 'square'], ['#e8e2ff', '2 5', 'triangle'], ['#b5c0c8', '12 4 2 4', 'diamond']], hidden = new Set();
 const mark = (k, x, y, c) => ({ circle: `<circle cx="${x}" cy="${y}" r="4" fill="${c}"/>`, square: `<rect x="${x - 4}" y="${y - 4}" width="8" height="8" fill="${c}"/>`, triangle: `<path d="M${x} ${y - 5}l5 9h-10z" fill="${c}"/>`, diamond: `<path d="M${x} ${y - 5}l5 5-5 5-5-5z" fill="${c}"/>` })[k];
 export function drawChart(v, picked) {
+  [W, H] = innerWidth < 700 ? [400, 290] : [760, 300];        // en el teléfono, letras y líneas a tamaño legible
   const f = v.bands, x = i => L + (W - L - 8) * Math.log(f[i] / f[0]) / Math.log(f.at(-1) / f[0]), lines = [];
   lines.push({ id: 'ref', name: v.target ? 'Captura original' : 'Captura', c: '#ffffff', w: v.target ? 1.5 : 4, dash: v.target ? '3 4' : '', y: v.reference }); if (v.target) lines.push({ id: 'goal', name: 'Captura con tus refuerzos', c: '#ffffff', w: 4, dash: '', y: v.target });
   v.options.forEach((o, i) => { const [c, dash, m] = STYLE[i % 4]; lines.push({ k: i * 2 + 1, id: 'o' + i, name: `${i + 1}. ${o.name.replace(/^\d+\. /, '')}`, c, dash, m, w: i === picked ? 3 : 1.6, y: o.curve, dim: i !== picked }); });
