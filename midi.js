@@ -29,9 +29,10 @@ export class Unpacker {
 export class Bluetooth {
   onmessage = () => {}; onclose = () => {}; kind = 'Bluetooth';
   static available = () => !!navigator.bluetooth;
-  static async choose() { const t = new Bluetooth(); t.device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] }); t.name = t.device.name || 'MIDI Bluetooth'; t.device.addEventListener('gattserverdisconnected', () => t.onclose()); await t.open(); return t; }
+  /** `all`: muestra todo lo que haya cerca, por si el transmisor no se anuncia como MIDI. */
+  static async choose(all = false) { const t = new Bluetooth(); t.device = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERVICE] } : { filters: [{ services: [SERVICE] }] }); t.name = t.device.name || 'MIDI Bluetooth'; t.device.addEventListener('gattserverdisconnected', () => t.onclose()); await t.open(); return t; }
   async open() {
-    const gatt = await this.device.gatt.connect(), c = await (await gatt.getPrimaryService(SERVICE)).getCharacteristic(DATA), u = new Unpacker(); this.old?.(); this.c = c;
+    const gatt = await this.device.gatt.connect(), s = await gatt.getPrimaryService(SERVICE).catch(e => { gatt.disconnect?.(); throw e.name === 'NotFoundError' ? new Error('Ese aparato no es un transmisor MIDI. Elige el MidiPortA.') : e; }), c = await s.getCharacteristic(DATA), u = new Unpacker(); this.old?.(); this.c = c;
     const hear = e => { const v = e.target.value; for (const m of u.feed(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))) this.onmessage(m); };
     c.addEventListener('characteristicvaluechanged', hear); this.old = () => c.removeEventListener('characteristicvaluechanged', hear); await c.startNotifications();
   }
