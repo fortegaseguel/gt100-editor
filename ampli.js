@@ -1,5 +1,5 @@
 // El ampli como un solo bloque con canales A y B: a mano, o calcado de una captura NAM.
-import { $, S, T, LOCAL, get, word, edit, esc, api, attempt, toast, toHex, replace, changed } from './nucleo.js';
+import { $, S, T, LOCAL, FILES, get, word, edit, esc, api, attempt, toast, toHex, replace, changed } from './nucleo.js';
 import { icon } from './iconos.js';
 import { control } from './controles.js';
 import { usedSides } from './cadena.js';
@@ -34,7 +34,7 @@ const job = () => S.status.job, running = k => job() && !job().done && (!k || jo
 const short = f => f.split('/').slice(1).join('/').replace(/\.(nam|wav)$/i, ''), DEST = [['ANY', 'Lo más parecido'], ['A', 'Canal A'], ['B', 'Canal B'], ['AB', 'A + B']];
 function nam() {
   const v = S.view, j = job(), busy = running(), mine = v && v.capture === form.key, some = files?.length;
-  return `<div class="form load"><label class="file ${some ? '' : 'main'}">${icon('plus', 18)} Cargar captura<input type="file" id="upload" ${LOCAL ? '' : 'accept=".nam"'} ${busy ? 'disabled' : ''} aria-label="Cargar una captura NAM"></label>${some ? `<label class="ctl wide"><span>Captura NAM</span><select id="cap" ${busy ? 'disabled' : ''}>${files.map(f => `<option value="${esc(f)}" ${f === form.key ? 'selected' : ''}>${esc(short(f))}</option>`).join('')}</select></label>` : ''}</div>
+  return `<div class="form load"><label class="file ${some ? '' : 'main'}">${icon('plus', 18)} Cargar captura<input type="file" id="upload" accept="${LOCAL ? FILES : '.nam'}" ${busy ? 'disabled' : ''} aria-label="Cargar una captura NAM"></label>${some ? `<label class="ctl wide"><span>Captura NAM</span><select id="cap" ${busy ? 'disabled' : ''}>${files.map(f => `<option value="${esc(f)}" ${f === form.key ? 'selected' : ''}>${esc(short(f))}</option>`).join('')}</select></label>` : ''}</div>
     ${some ? '' : `<p class="note">${files === null ? 'Buscando tus capturas...' : 'Carga una captura .nam (por ejemplo, de TONE3000). La app la escucha y te propone los dos ajustes de la GT-100 que más se le parecen.'}${LOCAL ? ' La captura no sale de este teléfono.' : ''}</p>`}
     ${j && (busy || j.error) ? `<div class="job" role="status"><b>${esc(j.error || j.text)}</b>${busy ? `<progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress>${j.kind === 'medir' ? `<button id="stopjob">Detener</button>` : ''}` : ''}</div>` : ''}
     ${mine ? results(v, busy, S.status.readOnly) : ''}${some ? tuning(busy, mine) : ''}`;
@@ -44,7 +44,7 @@ function tuning(busy, mine) {
   const dis = busy ? 'disabled' : '', p = LOCAL ? S.status.profile : null;
   return `<section class="group"><h3>Ajustar la búsqueda</h3><div class="form"><div class="ctl fit"><span>Qué usar de la GT-100</span><div class="seg" role="radiogroup" aria-label="Qué usar de la GT-100">${DEST.map(([k, t]) => `<button role="radio" aria-checked="${form.dest === k}" data-dest="${k}" ${dis}>${t}</button>`).join('')}</div></div><label class="switch"><input type="checkbox" id="useeq" ${form.eq ? 'checked' : ''} ${dis}><span class="track"></span>Corregir también con el EQ</label></div>
     <details data-more="Reforzar zonas" ${form.levels.some(x => x) ? 'open' : ''}><summary>Reforzar o suavizar zonas de la captura</summary><div class="boosts">${T.zones.map((z, i) => `<label><span>${z}</span><input type="range" min="-6" max="6" step="1" value="${form.levels[i]}" data-boost="${i}" ${dis}><output>${form.levels[i] > 0 ? '+' : ''}${form.levels[i]} dB</output></label>`).join('')}</div></details>
-    ${LOCAL ? `<details data-more="Mi GT-100" ${p ? '' : 'open'}><summary>Mediciones de mi GT-100</summary><p class="note">${p ? `En uso: ${esc(p)}.` : 'Sin mediciones: el match se calcula con un modelo aproximado de la GT-100. Con el perfil de tu pedalera es más fiel.'}</p><div class="form"><label class="file">${p ? 'Cambiar perfil' : 'Cargar perfil'}<input type="file" id="profile" aria-label="Cargar el perfil de calibración" ${dis}></label>${p ? `<button id="noprofile" ${dis}>Quitar</button>` : ''}</div></details>` : ''}
+    ${LOCAL ? `<details data-more="Mi GT-100" ${p ? '' : 'open'}><summary>Mediciones de mi GT-100</summary><p class="note">${p ? `En uso: ${esc(p)}.` : 'Sin mediciones: el match se calcula con un modelo aproximado de la GT-100. Con el perfil de tu pedalera es más fiel.'}</p><div class="form"><label class="file">${p ? 'Cambiar perfil' : 'Cargar perfil'}<input type="file" id="profile" accept="${FILES}" aria-label="Cargar el perfil de calibración" ${dis}></label>${p ? `<button id="noprofile" ${dis}>Quitar</button>` : ''}</div></details>` : ''}
     <div class="form"><button id="search" class="${mine ? '' : 'main'}" ${busy || !form.key ? 'disabled' : ''}>${mine ? 'Buscar de nuevo' : 'Buscar opciones'}</button>${LOCAL ? `<button id="forget" ${dis}>Quitar esta captura</button>` : ''}</div></section>`;
 }
 function results(v, busy, locked) {

@@ -8,6 +8,13 @@ export const changed = why => listeners.forEach(f => f(why));
 
 // En el teléfono no hay servidor: las mismas órdenes las atiende local.js.
 export const LOCAL = document.querySelector('meta[name=modo]')?.content === 'telefono';
+// Sin tipos, Android ofrece la cámara y las fotos. Con tipos de documento, o mejor con su selector, abre los archivos.
+export const FILES = 'application/octet-stream,application/json,text/plain,.nam,.tsl,.syx';
+if (LOCAL && globalThis.showOpenFilePicker) document.addEventListener('click', async e => {
+  const i = e.target; if (i.type !== 'file' || i.dataset.plain) return; e.preventDefault();
+  try { const [h] = await showOpenFilePicker(), d = new DataTransfer(); d.items.add(await h.getFile()); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); }
+  catch (x) { if (x.name !== 'AbortError') { i.dataset.plain = 1; i.click(); } }
+});
 export const local = LOCAL ? import('./local.js') : null;
 export const state = async () => LOCAL ? (await local).state() : (await fetch('/api/state')).json();
 export async function api(name, body = {}, raw = false) {

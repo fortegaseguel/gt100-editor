@@ -1,5 +1,5 @@
 // Arranque, barra superior, biblioteca, carga de prueba y WRITE.
-import { $, S, T, LOCAL, local, state, api, loadTable, onChange, changed, replace, markSaved, isDirty, undo, redo, patchName, place, toast, attempt, dialog, esc, toHex, setName, get, word, edit } from './nucleo.js';
+import { $, S, T, LOCAL, FILES, local, state, api, loadTable, onChange, changed, replace, markSaved, isDirty, undo, redo, patchName, place, toast, attempt, dialog, esc, toHex, setName, get, word, edit } from './nucleo.js';
 import { icon, GROUPS, OWN, FX, fxInfo, BLOCKS } from './iconos.js';
 import { drawChain, watchDrag, wasDrag, assign, switchOf } from './cadena.js';
 import { watchControls, closePop } from './controles.js';
@@ -53,7 +53,7 @@ function offline() { const b = $('#offline'); if (!b) return; const on = !!S.sta
 const done = () => { if (!wide.matches) $('#dialog').close(); };
 function fill(box) {
   box.innerHTML = `<div class="dhead"><h2>Presets</h2>${wide.matches ? '' : `<button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button>`}</div>
-    <div class="sources"><button id="now">Leer el que suena</button><label class="file">Abrir archivo<input type="file" id="import" ${LOCAL ? '' : 'accept=".tsl,.syx"'} aria-label="Abrir un archivo .tsl o .syx"></label><button id="restore">Respaldos</button><button id="fresh">Nuevo</button></div>
+    <div class="sources"><button id="now">Leer el que suena</button><label class="file">Abrir archivo<input type="file" id="import" accept="${LOCAL ? FILES : '.tsl,.syx'}" aria-label="Abrir un archivo .tsl o .syx"></label><button id="restore">Respaldos</button><button id="fresh">Nuevo</button></div>
     <div id="offline" class="warn" hidden>Conecta la pedalera para cargar sus presets.${LOCAL ? ' <button id="link2" class="main">Conectar</button>' : ''}</div>
     <div class="seg tabs" role="tablist"><button role="tab" data-bank="U">Tuyos (U)</button><button role="tab" data-bank="P">De fábrica (P)</button></div>
     <input id="find" type="search" placeholder="Buscar por nombre o ampli" value="${esc(query)}" aria-label="Buscar preset"><div id="slots"></div>`;
