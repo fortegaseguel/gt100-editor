@@ -4,7 +4,7 @@ import { icon, GROUPS, OWN, FX, fxInfo, BLOCKS } from './iconos.js';
 import { drawChain, watchDrag, wasDrag, assign, switchOf, drawList } from './cadena.js';
 import { watchControls, closePop } from './controles.js';
 import { drawPanel, watchPanel } from './panel.js';
-import { watchAmp, loadFiles, loadView, estimate, ampForm, namNow, lastChange, useProfile, settle, arrived } from './ampli.js';
+import { watchAmp, loadFiles, loadView, estimate, ampForm, namNow, lastChange, useProfile, settle, arrived, quiet } from './ampli.js';
 import { toggleLine } from './curvas.js';
 
 const still = (f, ms) => { let t; return () => { clearTimeout(t); t = setTimeout(f, ms); }; };
@@ -24,7 +24,7 @@ export function openBlock(id) {
   S.selected = id; if (small.matches && S.screen !== 'block') { entry = snapshot(); chainAt = scrollY; history.pushState({ block: 1 }, ''); screen('block'); } drawChain(); drawPanel(); drawFoot(); if (small.matches) scrollTo(0, 0);
 }
 const closeBlock = () => S.screen === 'block' && history.back();
-addEventListener('popstate', () => { if (S.screen !== 'block') return; screen('chain'); entry = null; closePop(); drawChain(); drawList(); scrollTo(0, chainAt); });
+addEventListener('popstate', () => { if (S.screen !== 'block') return; screen('chain'); entry = null; closePop(); quiet(); drawChain(); drawList(); scrollTo(0, chainAt); });
 function drawFoot() {
   if (S.screen !== 'block' || !small.matches) return; const n = S.selected === 'amp' ? namNow() : null, j = n?.busy;
   const html = j ? `<button data-foot="back">Volver</button><div class="job" role="status"><b>Calculando${j.progress ? ` ${Math.round(j.progress * 100)} %` : '...'}</b><progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress></div>` : n ? `<button data-foot="back">Volver</button>${n.redo ? '<button class="main" data-foot="again">Recalcular opciones</button>' : n.pick?.on ? '<button class="main" data-foot="back">✓ Listo</button>' : n.pick ? `<button class="main" data-foot="use">Usar opción ${n.pick.n} (${n.pick.match} %)</button>` : ''}` : `${entry && snapshot() !== entry ? '<button data-foot="drop">Descartar cambios</button>' : ''}<button class="main" data-foot="back">✓ Listo</button>`;
@@ -52,7 +52,7 @@ onChange(why => {
 let sending = false, pending = false;
 async function sendLive() {
   if (LOCAL && (!S.status.connected || syncing)) return; if (sending) { pending = true; return; } sending = true; const name = patchName();
-  try { await api('tweak', { patch: toHex(), slot: S.slot }); known = name; if (LOCAL) S.status.canUndo = (await state()).canUndo; drawBar(); } catch (e) { S.live = false; $('#live').checked = false; toast('En vivo se apagó: ' + e.message, 'bad'); } sending = false; if (pending && S.live) { pending = false; sendLive(); } else if (S.live) arrived();
+  try { await api('tweak', { patch: S.hear ?? toHex(), slot: S.slot }); known = name; if (LOCAL) S.status.canUndo = (await state()).canUndo; drawBar(); } catch (e) { S.live = false; $('#live').checked = false; toast('En vivo se apagó: ' + e.message, 'bad'); } sending = false; if (pending && S.live) { pending = false; sendLive(); } else if (S.live) arrived();
 }
 
 // ---- sincronizar: al conectar, y cuando cambias de preset en la pedalera, se abre lo que está sonando
