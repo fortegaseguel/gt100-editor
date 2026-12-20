@@ -1,5 +1,5 @@
 // La cadena: una línea, la bifurcación A / B y el ampli como un solo bloque. Se reordena arrastrando.
-import { $, S, get, word, chain, setChain, edit, esc, toast, T } from './nucleo.js';
+import { $, S, get, word, chain, setChain, edit, esc, toast, T, toHex, changed } from './nucleo.js';
 import { icon, BLOCKS, fxInfo } from './iconos.js';
 
 const A = 2, B = 3, DIV = 17, MID = 18, MIX = 19, ONLY_FX2 = ['TERA ECHO', 'OVERTONE'];
@@ -42,13 +42,40 @@ export function drawChain() {
   el.querySelector('.scroll').scrollLeft = left;
   if ($('#join')) $('#join').onclick = () => setChain(united(chain()));
 }
-/** En el teléfono, los mismos bloques como lista: se ven completos y se encienden sin entrar. */
+// ---- solo: se oyen nada más los bloques marcados. El preset que editas no cambia.
+export const soloName = id => id === 'amp' ? 'Ampli' : info(id).label, canSolo = id => id === 'amp' || !!switchOf(id);
+export function soloed() {
+  if (!S.solo.size) return null; const m = { ...S.mem }, set = (k, v) => { m[T.by[k].a] = v; };
+  for (const id of chain()) if (id !== A && id !== B && BLOCKS[id] && switchOf(id)) set(switchOf(id), +S.solo.has(id)); for (const c of 'AB') if (!S.solo.has('amp')) set(`PREAMP ${c}: ON/OFF`, 0); else if (usedSides().includes(c)) set(`PREAMP ${c}: ON/OFF`, 1);
+  return toHex(m);
+}
+export function solo(id) { if (!S.live || !S.status.connected) return toast('Para usar SOLO, conecta la pedalera y enciende En vivo.', 'bad'); S.solo.has(id) ? S.solo.delete(id) : S.solo.add(id); changed('solo'); }
+export const soloButton = (id, cls = '') => canSolo(id) ? `<button class="solo ${cls}" aria-pressed="${S.solo.has(id)}" data-solo="${id}" aria-label="Oír solo ${esc(soloName(id))}">SOLO</button>` : '';
+export const soloBar = () => S.solo.size ? `<div class="solobar" role="status"><p><b>♪ Oyes solo: ${[...S.solo].map(x => esc(soloName(x))).join(' + ')}.</b> Lo demás está en silencio, pero tu preset no cambia.</p><button data-solo="none">Quitar solo</button></div>` : '';
+
+/** En el teléfono, los mismos bloques como lista: se ven completos, se encienden sin entrar y se ordenan desde el asa. */
 export function drawList() {
-  const ids = []; for (const id of chain()) { if (id === A || id === B) { if (!ids.includes('amp')) ids.push('amp'); } else if (BLOCKS[id] && id < DIV) ids.push(id); }
-  $('#list').innerHTML = `<h3>Bloques en orden</h3>` + ids.map(id => {
-    const x = id === 'amp' ? { label: 'Ampli', icon: 'amp', kind: 'amp', on: null, sub: [...usedSides()].map(c => `${c}: ${word(`PREAMP ${c}: TYPE`)}`).join(' + ') } : info(id);
-    return `<div class="row"><button class="tile k-${x.kind} ${x.on === false ? 'off' : ''}" data-open="${id}"><span class="pic">${icon(x.icon, 26)}</span><span><b>${esc(x.label)}</b><small>${esc(x.sub) || '&nbsp;'}</small></span>${icon('right', 16)}</button>${x.on === null ? '' : `<button class="onoff" role="switch" aria-checked="${x.on}" data-flip="${id}" aria-label="Encender o apagar ${esc(x.label)}">${x.on ? 'ON' : 'OFF'}</button>`}</div>`;
+  const ids = [], p = parts(), side = id => p.united ? p.a.flat().includes(id) ? 'en canal A' : p.b.flat().includes(id) ? 'en canal B' : '' : ''; for (const id of chain()) { if (id === A || id === B) { if (!ids.includes('amp')) ids.push('amp'); } else if (BLOCKS[id] && id < DIV) ids.push(id); }
+  $('#list').innerHTML = `<h3>Bloques en orden</h3>${soloBar()}` + ids.map(id => {
+    const x = id === 'amp' ? { label: 'Ampli', icon: 'amp', kind: 'amp', on: null, sub: [...usedSides()].map(c => `${c}: ${word(`PREAMP ${c}: TYPE`)}`).join(' + ') } : info(id), sub = [side(id), x.sub].filter(Boolean).join(' · ');
+    return `<div class="row ${S.solo.size && !S.solo.has(id) && canSolo(id) ? 'hush' : ''}" data-row="${id}"><button class="grip" data-grip="${id}" aria-label="Mover ${esc(x.label)}. Arrástralo, o usa las flechas arriba y abajo.">${icon('grip', 20)}</button><button class="tile k-${x.kind} ${x.on === false ? 'off' : ''}" data-open="${id}"><span class="pic">${icon(x.icon, 24)}</span><span><b>${esc(x.label)}</b><small>${esc(sub) || '&nbsp;'}</small></span></button>${soloButton(id)}${x.on === null ? '<span class="noflip"></span>' : `<button class="onoff" role="switch" aria-checked="${x.on}" data-flip="${id}" aria-label="Encender o apagar ${esc(x.label)}">${x.on ? 'ON' : 'OFF'}</button>`}</div>`;
   }).join('');
+}
+/** Orden que resulta de soltar `what` en la lista, entre `prev` y `next`. */
+export function dropped(what, prev, next) {
+  const p = parts(), inA = p.united && p.a[0].includes(+prev); return next === 'amp' ? moved(what, inA ? A : DIV) : moved(what, next ?? 'end');
+}
+export function watchList() {
+  const el = $('#list'); let d = null; const rows = () => [...el.querySelectorAll('.row')].filter(r => r !== d.row);
+  const put = order => { if (order.join() !== chain().join()) setChain(order); };
+  el.addEventListener('pointerdown', e => { const g = e.target.closest('.grip'); if (!g || e.button) return; e.preventDefault(); const row = g.closest('.row'); g.setPointerCapture(e.pointerId); d = { row, g, y: e.clientY, at: e.clientY, top: scrollY, id: e.pointerId }; row.classList.add('lifted'); roll(); });
+  const place = () => { d.row.style.transform = `translateY(${d.at - d.y + scrollY - d.top}px)`; const list = rows(); d.to = list.findIndex(r => { const b = r.getBoundingClientRect(); return d.at < b.top + b.height / 2; }); if (d.to < 0) d.to = list.length; list.forEach((r, i) => { r.classList.toggle('above', i === d.to); r.classList.toggle('below', i === d.to - 1 && d.to === list.length); }); };
+  const roll = () => { if (!d) return; const step = d.at < 110 ? -9 : d.at > innerHeight - 110 ? 9 : 0; if (step && d.to !== undefined) { scrollBy(0, step); place(); } requestAnimationFrame(roll); };
+  el.addEventListener('pointermove', e => { if (d && e.pointerId === d.id) { d.at = e.clientY; if (d.to !== undefined || Math.abs(d.at - d.y) > 5) place(); } });
+  const stop = drop => { if (!d) return; const { row, to } = d, list = rows(); d = null; row.style.transform = ''; row.classList.remove('lifted'); list.forEach(r => r.classList.remove('above', 'below')); if (drop && to !== undefined) put(dropped(row.dataset.row, list[to - 1]?.dataset.row, list[to]?.dataset.row)); };
+  el.addEventListener('pointerup', () => stop(true)); el.addEventListener('pointercancel', () => stop(false));
+  el.addEventListener('keydown', e => { const g = e.target.closest('.grip'), by = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!g || !by) return; e.preventDefault(); const all = [...el.querySelectorAll('.row')].map(r => r.dataset.row), i = all.indexOf(g.dataset.grip), rest = all.filter(x => x !== g.dataset.grip), to = i + by; if (to < 0 || to > rest.length) return; put(dropped(g.dataset.grip, rest[to - 1], rest[to])); el.querySelector(`[data-grip="${g.dataset.grip}"]`)?.focus(); });
+  addEventListener('click', e => { const s = e.target.closest?.('[data-solo]')?.dataset.solo; if (!s) return; if (s === 'none') { S.solo.clear(); changed('solo'); } else solo(s === 'amp' ? s : +s); });
 }
 export function united(order) {
   for (const [pre, start, end] of [[A, DIV, MID], [B, MID, MIX]]) if (!(order.indexOf(start) < order.indexOf(pre) && order.indexOf(pre) < order.indexOf(end))) { order = order.filter(x => x !== pre); order.splice(order.indexOf(start) + 1, 0, pre); }

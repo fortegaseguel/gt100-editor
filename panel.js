@@ -2,8 +2,9 @@
 import { $, S, T, get, word, edit, esc, setName, patchName, show } from './nucleo.js';
 import { icon, BLOCKS, fxInfo } from './iconos.js';
 import { control } from './controles.js';
-import { info, switchOf, step } from './cadena.js';
+import { info, switchOf, step, soloButton, soloBar } from './cadena.js';
 import { drawAmp } from './ampli.js';
+import { pedalBox, pedalCards } from './pedales.js';
 
 const under = prefix => T.params.filter(p => p.path.startsWith(prefix + ': ')), leaf = p => p.path.split(': ').at(-1);
 const c = p => control(p.path), list = ps => `<div class="ctls">${ps.map(c).join('')}</div>`;
@@ -31,7 +32,7 @@ function blockBody(id) {
 }
 function drawBlock(id) {
   const x = info(id), sw = switchOf(id);
-  return `<div class="head k-${x.kind}"><span class="pic">${icon(x.icon, 30)}</span><h2>${esc(x.label)}${id === 5 || id === 6 ? ` <small>${BLOCKS[id].key}</small>` : ''}</h2>${sw ? `<button class="onoff big" role="switch" aria-checked="${x.on}" data-p="${sw}" data-switch aria-label="Encender o apagar">${x.on ? 'ON' : 'OFF'}</button>` : ''}${movers(id)}</div>${blockBody(id)}`;
+  return `<div class="head k-${x.kind}"><span class="pic">${icon(x.icon, 30)}</span><h2>${esc(x.label)}${id === 5 || id === 6 ? ` <small>${BLOCKS[id].key}</small>` : ''}</h2>${sw ? `<button class="onoff big" role="switch" aria-checked="${x.on}" data-p="${sw}" data-switch aria-label="Encender o apagar">${x.on ? 'ON' : 'OFF'}</button>` : ''}${soloButton(id, 'big')}${movers(id)}</div>${soloBar()}${blockBody(id)}${pedalBox(id)}`;
 }
 export const movers = id => `<span class="movers"><button class="icon" data-step="-1" data-what="${id}" aria-label="Mover antes" title="Mover antes">${icon('left', 18)}</button><button class="icon" data-step="1" data-what="${id}" aria-label="Mover después" title="Mover después">${icon('right', 18)}</button></span>`;
 
@@ -49,18 +50,20 @@ function drawPedals() {
   }).join('');
   const rest = under(k).filter(p => !['ON/OFF', 'TARGET', 'TARGET MIN', 'TARGET MAX'].includes(leaf(p)) && !(leaf(p).startsWith('INT PDL') && word(k + ': SOURCE') !== 'INT PEDAL') && !(leaf(p).startsWith('WAVE') && word(k + ': SOURCE') !== 'WAVE PEDAL'));
   return `<div class="head k-util"><span class="pic">${icon('pedal', 30)}</span><h2>Pedales y asignaciones</h2></div>
+    ${pedalCards()}
+    <details data-more="Avanzado pedales"><summary>Todos los ajustes de pedales y asignaciones</summary>
     ${[['Pedal de expresión', 'CTL/EXP: EXP'], ['Interruptor del pedal de expresión', 'CTL/EXP: EXP SW'], ['Pedal ACCEL / CTL', 'CTL/EXP: ACCEL/CTL'], ['Pedal externo CTL 1', 'CTL/EXP: SUB CTL1'], ['Pedal externo CTL 2', 'CTL/EXP: SUB CTL2'], ['Pedal de expresión externo', 'CTL/EXP: SUB EXP']].map(([t, p]) => section(t, under(p))).join('')}
     <section class="group"><h3>Asignaciones</h3><div class="seg tabs" role="tablist">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<button role="tab" aria-selected="${i === assign}" data-assign="${i}">${i}${get(`ASSIGN${i}: ON/OFF`) ? ' <small>ON</small>' : ''}</button>`).join('')}</div>
     <div class="ctls">${control(k + ': ON/OFF')}${control(k + ': TARGET', 'Qué cambia')}${range}${rest.map(c).join('')}</div></section>
-    ${more('Modo manual: función de cada pedal', list(under('MANUAL MODE')))}${section('Nivel de entrada para asignaciones', under('ASSIGN COMMON'))}`;
+    ${more('Modo manual: función de cada pedal', list(under('MANUAL MODE')))}${section('Nivel de entrada para asignaciones', under('ASSIGN COMMON'))}</details>`;
 }
 
-const opened = new Set(), key = el => el?.dataset && ['p', 'v', 'assign', 'step', 'tab'].map(k => el.dataset[k] ?? '').join('|') + (el.id || '');
+const opened = new Set(), key = el => el?.dataset && ['p', 'v', 'assign', 'step', 'tab', 'pedal', 'block', 'keep', 'pmode', 'of'].map(k => el.dataset[k] ?? '').join('|') + (el.id || '');
 export function drawPanel() {
   const el = $('#panel'), act = el.contains(document.activeElement) ? key(document.activeElement) : null, y = scrollY;
   el.innerHTML = `<div class="card">${S.selected === 'amp' ? drawAmp() : S.selected === 'patch' ? drawPatch() : S.selected === 'pedals' ? drawPedals() : drawBlock(S.selected)}</div>`;
   el.querySelectorAll('details').forEach(d => { if (opened.has(d.dataset.more)) d.open = true; d.ontoggle = () => d.open ? opened.add(d.dataset.more) : opened.delete(d.dataset.more); });
-  if (act && act !== '||||') [...el.querySelectorAll('button,select,input,.dial')].find(x => key(x) === act)?.focus({ preventScroll: true });
+  if (act && act.replaceAll('|', '')) [...el.querySelectorAll('button,select,input,.dial')].find(x => key(x) === act)?.focus({ preventScroll: true });
   scrollTo(0, y);
 }
 export function watchPanel() {

@@ -2,8 +2,9 @@
 import { $, S, T, LOCAL, FILES, get, word, edit, esc, api, attempt, toast, toHex, replace, changed, fromHex, isDirty, alike } from './nucleo.js';
 import { icon } from './iconos.js';
 import { control } from './controles.js';
-import { usedSides } from './cadena.js';
+import { usedSides, soloButton, soloBar } from './cadena.js';
 import { movers } from './panel.js';
+import { pedalBox, realign } from './pedales.js';
 import { Ear, available } from './oido.js';
 import { drawChart, boosted } from './curvas.js';
 
@@ -42,7 +43,7 @@ function manual() {
   const used = usedSides(), mode = used === 'AB' ? 'AB' : used;
   return `${estimateHtml()}<div class="mode"><div class="seg" role="radiogroup" aria-label="Canales en uso">${[['A', 'Solo A'], ['B', 'Solo B'], ['AB', 'A + B']].map(([k, t]) => `<button role="radio" aria-checked="${k === mode}" data-side="${k}">${t}</button>`).join('')}</div>
     ${used === 'AB' ? `<label class="balance"><span>A ${100 - get('MIXER: CH.A/B BALANCE')} %</span><input type="range" min="0" max="100" value="${get('MIXER: CH.A/B BALANCE')}" id="balance" aria-label="Balance entre A y B"><span>B ${get('MIXER: CH.A/B BALANCE')} %</span></label><div class="ctls">${control('MIXER: MODE')}${word('MIXER: MODE') === 'STEREO' ? control('MIXER: SPREAD') : ''}</div>` : ''}<button id="swap">Intercambiar A y B</button></div>
-    <div class="channels">${channel('A', used)}${channel('B', used)}</div>`;
+    <div class="channels">${channel('A', used)}${channel('B', used)}</div>${pedalBox('amp')}`;
 }
 const job = () => S.status.job, running = k => job() && !job().done && (!k || job().kind === k);
 const short = f => f.split('/').slice(1).join('/').replace(/\.(nam|wav)$/i, ''), DEST = [['ANY', 'Automático'], ['A', 'Solo canal A'], ['B', 'Solo canal B'], ['AB', 'Mezcla A + B']];
@@ -122,7 +123,7 @@ let turn = 0, base = null, sent = false;
 async function choose(i) {
   if (running() || ear) return; const mine = ++turn, was = base ?? toHex(), o = S.view.options[i], r = await api('apply', { patch: was, index: i, slot: slotPick }); if (mine !== turn) return;
   const m = fromHex(r.patch); if (!o.blend) m[T.by[`PREAMP ${slotPick === 'B' ? 'A' : 'B'}: ON/OFF`].a] = 0;       // el canal que no se usa queda apagado, también a la vista
-  sides = o.blend ? 'AB' : slotPick === 'B' ? 'B' : 'A'; own = m[T.by[`PREAMP ${sides[0]}: LEVEL`].a] || 50; volume0 = fit(broughtBy(S.slot != null && S.saved ? JSON.parse(S.saved) : fromHex(was), own)); const known = volumes(); volume = fit(known[volumeKey(o)] ?? volume0 + (known['+' + o.name] ?? usual(known))); result = ''; const vs = volumeBytes(volume, eqOf(o)); for (const k in vs) m[T.by[k].a] = vs[k];
+  sides = o.blend ? 'AB' : slotPick === 'B' ? 'B' : 'A'; own = m[T.by[`PREAMP ${sides[0]}: LEVEL`].a] || 50; volume0 = fit(broughtBy(S.slot != null && S.saved ? JSON.parse(S.saved) : fromHex(was), own)); const known = volumes(); volume = fit(known[volumeKey(o)] ?? volume0 + (known['+' + o.name] ?? usual(known))); result = ''; const vs = volumeBytes(volume, eqOf(o)); for (const k in vs) m[T.by[k].a] = vs[k]; realign(m);
   put(toHex(m), i); base = was; remember(); S.estimate = r.estimate; changed('panel');
 }
 function put(patch, i) { heard = i; S.hear = null; sent = false; S.own = true; try { replace(patch); } finally { S.own = false; } }
@@ -150,7 +151,7 @@ function results(v, busy, locked) {
     <details data-more="Comparar"><summary>Comparar parámetros</summary><div class="scrollx"><table><thead><tr><th></th>${two.map((x, i) => `<th>${i + 1}<br>${Math.round(x.match)} %</th>`).join('')}</tr></thead><tbody>${keys.map(k => `<tr><th>${esc(k)}</th>${two.map(x => `<td>${esc(x.settings[k] ?? '–')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
 }
 export function drawAmp() {
-  return `<div class="head k-amp"><span class="pic">${icon('amp', 30)}</span><h2>Ampli</h2>${movers('amp')}</div><div class="seg tabs modes" role="tablist" aria-label="Modo del ampli"><button role="tab" data-tab="manual" aria-selected="${tab === 'manual'}">Normal</button><button role="tab" data-tab="nam" aria-selected="${tab === 'nam'}">Emular NAM</button></div>${tab === 'manual' ? manual() : nam()}`;
+  return `<div class="head k-amp"><span class="pic">${icon('amp', 30)}</span><h2>Ampli</h2>${soloButton('amp', 'big')}${movers('amp')}</div>${soloBar()}<div class="seg tabs modes" role="tablist" aria-label="Modo del ampli"><button role="tab" data-tab="manual" aria-selected="${tab === 'manual'}">Normal</button><button role="tab" data-tab="nam" aria-selected="${tab === 'nam'}">Emular NAM</button></div>${tab === 'manual' ? manual() : nam()}`;
 }
 
 const keep = () => { try { localStorage.nam = JSON.stringify(form); } catch {} };

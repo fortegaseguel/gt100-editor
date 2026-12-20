@@ -2,7 +2,7 @@
 export const $ = s => document.querySelector(s);
 export const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const T = { params: [], by: {}, targets: [], targetPaths: [], zones: [], bands: [] };
-export const S = { mem: {}, name: '', slot: null, saved: '', past: [], future: [], selected: 'amp', status: {}, names: {}, live: false, estimate: null, view: null, drafts: {}, screen: 'chain' };
+export const S = { mem: {}, name: '', slot: null, saved: '', past: [], future: [], selected: 'amp', status: {}, names: {}, live: false, estimate: null, view: null, drafts: {}, screen: 'chain', solo: new Set() };
 const listeners = []; export const onChange = f => listeners.push(f);
 export const changed = why => listeners.forEach(f => f(why));
 
@@ -45,7 +45,9 @@ export const isDirty = () => snap() !== S.saved;
 let group = null, groupTime = 0;
 // Los movimientos seguidos de un mismo control cuentan como un solo paso para Deshacer.
 function remember(tag) { const now = Date.now(); if (!tag || tag !== group || now - groupTime > 900) { S.past.push({ mem: snap(), slot: S.slot, saved: S.saved }); if (S.past.length > 120) S.past.shift(); } group = tag; groupTime = now; S.future = []; }
-export function edit(values, tag = null, why = 'edit') { remember(tag); for (const k in values) put(k, values[k]); changed(why); }
+/** Ajustes que deben acompañar a un cambio, como el pedal que enciende ese bloque. */
+export const hooks = [];
+export function edit(values, tag = null, why = 'edit') { for (const h of hooks) values = h(values); remember(tag); for (const k in values) put(k, values[k]); changed(why); }
 export function setChain(order, why = 'chain') { remember(null); order.forEach((x, i) => S.mem[0x720 + i] = x); changed(why); }
 export function setName(text) { remember('name'); text = text.padEnd(16).slice(0, 16); for (let i = 0; i < 16; i++) { const c = text.charCodeAt(i); S.mem[i] = c >= 32 && c <= 125 ? c : 63; } changed('name'); }
 export function replace(pages, { slot = S.slot, saved = false, base = null, first = false } = {}) { if (!first) remember(null); S.mem = fromHex(pages); S.slot = slot; if (saved) S.saved = snap(); else if (base) S.saved = JSON.stringify(fromHex(base)); changed('load'); }

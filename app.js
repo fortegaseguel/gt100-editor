@@ -1,11 +1,12 @@
 // Arranque, barra superior, biblioteca, carga de prueba y WRITE.
 import { $, S, T, LOCAL, FILES, local, state, api, loadTable, onChange, changed, replace, markSaved, isDirty, undo, redo, patchName, place, toast, attempt, dialog, esc, toHex, setName, get, word, edit, alike, fromHex, snapshot } from './nucleo.js';
 import { icon, GROUPS, OWN, FX, fxInfo, BLOCKS } from './iconos.js';
-import { drawChain, watchDrag, wasDrag, assign, switchOf, drawList } from './cadena.js';
+import { drawChain, watchDrag, wasDrag, assign, switchOf, drawList, watchList, soloed } from './cadena.js';
 import { watchControls, closePop } from './controles.js';
 import { drawPanel, watchPanel } from './panel.js';
 import { watchAmp, loadFiles, loadView, estimate, ampForm, namNow, lastChange, useProfile, settle, arrived, quiet } from './ampli.js';
 import { toggleLine } from './curvas.js';
+import { watchPedals } from './pedales.js';
 
 const still = (f, ms) => { let t; return () => { clearTimeout(t); t = setTimeout(f, ms); }; };
 const guess = still(estimate, 160), store = still(() => { try { localStorage.draft = JSON.stringify({ patch: toHex(), slot: S.slot, saved: S.saved }); localStorage.pendientes = JSON.stringify(S.drafts); } catch {} }, 400);
@@ -29,7 +30,7 @@ function drawFoot() {
   if (S.screen !== 'block' || !small.matches) return; const n = S.selected === 'amp' ? namNow() : null, j = n?.busy;
   const html = j ? `<button data-foot="back">Volver</button><div class="job" role="status"><b>Calculando${j.progress ? ` ${Math.round(j.progress * 100)} %` : '...'}</b><progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress></div>` : n ? `<button data-foot="back">Volver</button>${n.redo ? '<button class="main" data-foot="again">Recalcular opciones</button>' : n.pick?.on ? '<button class="main" data-foot="back">✓ Listo</button>' : n.pick ? `<button class="main" data-foot="use">Usar opción ${n.pick.n} (${n.pick.match} %)</button>` : ''}` : `${entry && snapshot() !== entry ? '<button data-foot="drop">Descartar cambios</button>' : ''}<button class="main" data-foot="back">✓ Listo</button>`;
   const el = $('#foot'); if (el.dataset.now !== html) { el.innerHTML = html; el.dataset.now = html; }
-  $('#topname').innerHTML = `<b>${esc(patchName() || '(sin nombre)')}</b><small>${!S.status.connected ? '✕ sin pedalera' : syncing ? 'sincronizando...' : S.live ? '✓ en vivo' : 'en vivo apagado'}</small>`;
+  $('#topname').innerHTML = `<b>${esc(patchName() || '(sin nombre)')}</b><small>${!S.status.connected ? '✕ sin pedalera' : syncing ? 'sincronizando...' : S.solo.size ? '♪ SOLO' : S.live ? '✓ en vivo' : 'en vivo apagado'}</small>`;
 }
 
 
@@ -43,6 +44,7 @@ function drawBar() {
   const st = $('#status'); st.className = s.connected ? 'ok' : 'bad'; st.innerHTML = s.joining ? `<b>… Conectando.</b> ${esc(s.joining)}` : !s.connected ? `<b>✕ Sin pedalera.</b> ${esc(s.error || 'Buscando la GT-100...')} Puedes seguir editando.` : `<b>✓ Conectada${s.link === 'Bluetooth' ? ` por Bluetooth a ${esc(s.via)}` : ''}.</b> Suena: ${esc(s.current || '–')}${s.sound ? ` (${esc(s.sound)})` : ''}${s.demo ? ' · <b>pedalera simulada</b>' : ''}${s.readOnly ? ' · <b>solo lectura: Probar y WRITE están bloqueados</b>' : ''}`;
 }
 onChange(why => {
+  if (why === 'load') S.solo.clear();
   if (['edit', 'knob', 'chain', 'name', 'load', 'saved'].includes(why)) { if (why !== 'saved') settle(); track(why); } drawBar(); if (why === 'status') return; store(); if (small.matches && !['knob', 'panel'].includes(why)) drawList(); if (['load', 'saved'].includes(why)) follow();
   if (why === 'knob') { if (S.selected === 'amp') drawChain(); } else { closePop(); if (why !== 'panel' && why !== 'saved') drawChain(); if (why !== 'saved') drawPanel(); }
   if (!['panel', 'saved', 'name'].includes(why)) guess(); if (S.live && !['panel', 'saved'].includes(why)) sendLive();
@@ -50,9 +52,12 @@ onChange(why => {
 
 // ---- en vivo: cada cambio suena al momento, sin guardarse
 let sending = false, pending = false;
+/** Bypass o SOLO: suena en la pedalera, pero no es el preset. Se anota para no confundirlo con él al volver a abrir la app. */
+function temporary() { const t = S.hear ?? soloed(); try { if (t) localStorage.temporal = JSON.stringify(t); else localStorage.removeItem('temporal'); } catch {} return t; }
+const isTemporary = patch => { try { const t = JSON.parse(localStorage.temporal || 'null'); return !!t && alike(fromHex(t), fromHex(patch)); } catch { return false; } };
 async function sendLive() {
   if (S.leveling || LOCAL && (!S.status.connected || syncing)) return; if (sending) { pending = true; return; } sending = true; const name = patchName();
-  try { await api('tweak', { patch: S.hear ?? toHex(), slot: S.slot }); known = name; if (LOCAL) S.status.canUndo = (await state()).canUndo; drawBar(); } catch (e) { S.live = false; $('#live').checked = false; toast('En vivo se apagó: ' + e.message, 'bad'); } sending = false; if (pending && S.live) { pending = false; sendLive(); } else if (S.live) arrived();
+  try { await api('tweak', { patch: temporary() ?? toHex(), slot: S.slot }); known = name; if (LOCAL) S.status.canUndo = (await state()).canUndo; drawBar(); } catch (e) { S.live = false; $('#live').checked = false; toast('En vivo se apagó: ' + e.message, 'bad'); } sending = false; if (pending && S.live) { pending = false; sendLive(); } else if (S.live) arrived();
 }
 
 // ---- sincronizar: al conectar, y cuando cambias de preset en la pedalera, se abre lo que está sonando
@@ -62,7 +67,7 @@ async function sync(back) {
   try {
     const r = await api('read', { fresh: !back }); if (back && r.name === known) return;       // solo se cortó la conexión: sigue lo que estabas editando
     // Suena justo lo que tenías abierto, aunque no esté guardado: no se pierde cuál es su posición ni qué había guardado ahí.
-    if (S.slot != null && alike(fromHex(r.patch), S.mem)) { known = r.name; waiting = false; at = S.slot; changed('place'); toast(`Sincronizado: ${r.name}${isDirty() ? ', con tus cambios sin guardar' : ''}.`); return; }
+    if (isTemporary(r.patch) || S.slot != null && alike(fromHex(r.patch), S.mem)) { known = r.name; waiting = false; at = S.slot; changed('place'); toast(`Sincronizado: ${r.name}${isDirty() ? ', con tus cambios sin guardar' : ''}.`); return; }
     const left = isDirty() ? patchName() : ''; known = r.name; waiting = r.slot == null; replace(r.patch, { slot: r.slot ?? null, saved: true }); toast(`Sincronizado: ${r.name}.${left ? ` Tus cambios de ${left} quedaron en Sin guardar.` : ''}`); at = r.slot;
   } catch (e) { toast(e.message, 'bad'); } finally { syncing = false; S.live = localStorage.vivo !== 'no'; drawBar(); if (S.live) sendLive(); if (at != null) adopt(at).catch(() => {}); if (S.selected === 'amp') drawPanel(); }
 }
@@ -210,7 +215,7 @@ async function start() {
   if (history.state?.block) history.replaceState(null, ''); screen('chain'); small.addEventListener('change', () => { screen('chain'); drawList(); drawPanel(); }); $('#backicon').innerHTML = icon('left', 20); $('#toChain').onclick = closeBlock; S.live = LOCAL && localStorage.vivo !== 'no';
   try { S.drafts = JSON.parse(localStorage.pendientes || '{}') || {}; } catch {}
   await loadTable(); const list = document.createElement('datalist'); list.id = 'targets'; list.innerHTML = T.targets.map(t => `<option value="${esc(t)}">`).join(''); document.body.append(list);
-  watchControls(); watchPanel(); watchAmp(); watchDrag(); let draft = null; try { draft = JSON.parse(localStorage.draft || 'null'); } catch {}
+  watchControls(); watchPanel(); watchPedals(openBlock); watchList(); watchAmp(); watchDrag(); let draft = null; try { draft = JSON.parse(localStorage.draft || 'null'); } catch {}
   if (draft) { replace(draft.patch, { slot: draft.slot, first: true }); S.saved = draft.saved; } else { let r; try { r = await api('read'); } catch { r = await api('blank'); } replace(r.patch, { slot: r.slot ?? null, saved: true, first: true }); }
   $('#chain .tile.sel')?.scrollIntoView({ inline: 'center', block: 'nearest' }); $('#open').onclick = library; $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1); $('#menu').onclick = menu; $('#rename').onclick = rename; $('#undo').onclick = undo; $('#redo').onclick = redo; $('#write').onclick = write; $('#pending').onclick = pendingList;
   $('#foot').onclick = e => { const f = e.target.closest('[data-foot]')?.dataset.foot; if (f === 'back') closeBlock(); if (f === 'use') $('#use')?.click(); if (f === 'again') $('#again')?.click(); if (f === 'drop') { const was = JSON.parse(entry); closeBlock(); replace(toHex(was)); toast('Cambios de este bloque descartados.'); } };

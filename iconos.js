@@ -37,6 +37,7 @@ const P = {
   split: 'M2 12h5M7 12C9 5 12 5 22 5M7 12c2 7 5 7 15 7', merge: 'M22 12h-5M17 12C15 5 12 5 2 5M17 12c-2 7-5 7-15 7',
   out: 'M4 4v16M8 12h13M16 7l5 5-5 5', in: 'M20 4v16M3 12h13M11 7l5 5-5 5', pedal: 'M6 3h12v18H6zM9 6h6M12 13a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5',
   gear: 'M12 8.500a3.500 3.500 0 1 0 0 7a3.500 3.500 0 1 0 0-7M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100', list: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01', pencil: 'M4 20l1-5L16 4l4 4L9 19zM13 7l4 4', save: 'M12 4v11M7 11l5 5 5-5M4 20h16', undo: 'M8 5L3 10l5 5M3 10h11a6 6 0 0 1 0 12h-3', redo: 'M16 5l5 5-5 5M21 10H10a6 6 0 0 0 0 12h3', menu: 'M5 12h.01M12 12h.01M19 12h.01', plus: 'M12 5v14M5 12h14', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', down: 'M5 9l7 7 7-7', close: 'M5 5l14 14M19 5L5 19',
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
 };
 export const icon = (name, size = 24) => `<svg class="i" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="${P[name] || P.tone}"/></svg>`;
 
