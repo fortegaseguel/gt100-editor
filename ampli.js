@@ -2,7 +2,7 @@
 import { $, S, T, LOCAL, FILES, get, word, edit, esc, api, attempt, toast, toHex, replace, changed, onChange, fromHex, isDirty, alike } from './nucleo.js';
 import { icon } from './iconos.js';
 import { control, refreshDial } from './controles.js';
-import { usedSides, soloButton, soloBar } from './cadena.js';
+import { usedSides, ampOn, soloButton, soloBar } from './cadena.js';
 import { movers } from './panel.js';
 import { pedalBox, realign } from './pedales.js';
 import { Ear, available } from './oido.js';
@@ -48,7 +48,7 @@ function setMaster(v) {
   for (const c in next) { const el = $(`#panel .dial[data-p="${PRE(c)('LEVEL')}"]`); if (el) refreshDial(el); }
 }
 function showMaster() { const x = $('#ampvol'); if (!x) return; x.value = master(); $('#ampvolv').textContent = masterText(); }
-const masterBox = () => `<section class="volume" aria-label="Volumen general del ampli"><label><span><b>Volumen del ampli</b></span><input type="range" id="ampvol" min="0" max="100" step="1" value="${master()}"><output id="ampvolv">${masterText()}</output></label><p class="note">${usedSides() === 'AB' ? 'Mueve A y B juntos y mantiene su proporción.' : `Es el LEVEL del canal ${usedSides()}.`} No cambia la saturación.</p></section>`;
+const masterBox = () => `<section class="volume" aria-label="Volumen general del ampli"><label><span><b>Volumen del ampli</b></span><input type="range" id="ampvol" min="0" max="100" step="1" value="${master()}"><output id="ampvolv">${masterText()}</output></label><p class="note">${usedSides() === 'AB' ? 'Mueve A y B juntos y mantiene su proporción.' : `Es el LEVEL del canal ${usedSides()}.`} No cambia la saturación.</p><div class="form"><button class="bypass" data-ampflip aria-pressed="${!ampOn()}">${ampOn() ? 'Bypass del ampli' : '✕ Ampli en bypass: volver a encender'}</button></div>${ampOn() ? '' : `<p class="note">${usedSides() === 'AB' ? 'A y B están apagados' : 'El ampli está apagado'}: la guitarra pasa directo a los demás efectos.</p>`}</section>`;
 function manual() {
   const used = usedSides(), mode = used === 'AB' ? 'AB' : used;
   return `${estimateHtml()}<div class="mode"><div class="seg" role="radiogroup" aria-label="Canales en uso">${[['A', 'Solo A'], ['B', 'Solo B'], ['AB', 'A + B']].map(([k, t]) => `<button role="radio" aria-checked="${k === mode}" data-side="${k}">${t}</button>`).join('')}</div>

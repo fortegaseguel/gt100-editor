@@ -42,6 +42,14 @@ export function drawChain() {
   el.querySelector('.scroll').scrollLeft = left;
   if ($('#join')) $('#join').onclick = () => setChain(united(chain()));
 }
+// ---- bypass del ampli: apaga A y B, y al volver enciende los que estaban encendidos
+let wereOn = '';
+export const ampOn = () => [...usedSides()].some(c => get(`PREAMP ${c}: ON/OFF`));
+export function flipAmp() {
+  const on = ampOn(), used = usedSides(); if (on) wereOn = [...'AB'].filter(c => get(`PREAMP ${c}: ON/OFF`)).join(''); const back = [...wereOn].some(c => used.includes(c)) ? wereOn : used;
+  edit(on ? { 'PREAMP A: ON/OFF': 0, 'PREAMP B: ON/OFF': 0 } : Object.fromEntries([...back].map(c => [`PREAMP ${c}: ON/OFF`, 1])));
+}
+
 // ---- solo: se oyen nada más los bloques marcados. El preset que editas no cambia.
 export const soloName = id => id === 'amp' ? 'Ampli' : info(id).label, canSolo = id => id === 'amp' || !!switchOf(id);
 export function soloed() {
@@ -57,7 +65,7 @@ export const soloBar = () => S.solo.size ? `<div class="solobar" role="status"><
 export function drawList() {
   const ids = [], p = parts(), side = id => p.united ? p.a.flat().includes(id) ? 'en canal A' : p.b.flat().includes(id) ? 'en canal B' : '' : ''; for (const id of chain()) { if (id === A || id === B) { if (!ids.includes('amp')) ids.push('amp'); } else if (BLOCKS[id] && id < DIV) ids.push(id); }
   $('#list').innerHTML = `<h3>Bloques en orden</h3>${soloBar()}` + ids.map(id => {
-    const x = id === 'amp' ? { label: 'Ampli', icon: 'amp', kind: 'amp', on: null, sub: [...usedSides()].map(c => `${c}: ${word(`PREAMP ${c}: TYPE`)}`).join(' + ') } : info(id), sub = [side(id), x.sub].filter(Boolean).join(' · ');
+    const x = id === 'amp' ? { label: 'Ampli', icon: 'amp', kind: 'amp', on: !!ampOn(), sub: [...usedSides()].map(c => `${c}: ${word(`PREAMP ${c}: TYPE`)}`).join(' + ') } : info(id), sub = [side(id), x.sub].filter(Boolean).join(' · ');
     return `<div class="row ${S.solo.size && !S.solo.has(id) && canSolo(id) ? 'hush' : ''}" data-row="${id}"><button class="grip" data-grip="${id}" aria-label="Mover ${esc(x.label)}. Arrástralo, o usa las flechas arriba y abajo.">${icon('grip', 20)}</button><button class="tile k-${x.kind} ${x.on === false ? 'off' : ''}" data-open="${id}"><span class="pic">${icon(x.icon, 24)}</span><span><b>${esc(x.label)}</b><small>${esc(sub) || '&nbsp;'}</small></span></button>${soloButton(id)}${x.on === null ? '<span class="noflip"></span>' : `<button class="onoff" role="switch" aria-checked="${x.on}" data-flip="${id}" aria-label="Encender o apagar ${esc(x.label)}">${x.on ? 'ON' : 'OFF'}</button>`}</div>`;
   }).join('');
 }
@@ -75,7 +83,7 @@ export function watchList() {
   const stop = drop => { if (!d) return; const { row, to } = d, list = rows(); d = null; row.style.transform = ''; row.classList.remove('lifted'); list.forEach(r => r.classList.remove('above', 'below')); if (drop && to !== undefined) put(dropped(row.dataset.row, list[to - 1]?.dataset.row, list[to]?.dataset.row)); };
   el.addEventListener('pointerup', () => stop(true)); el.addEventListener('pointercancel', () => stop(false));
   el.addEventListener('keydown', e => { const g = e.target.closest('.grip'), by = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!g || !by) return; e.preventDefault(); const all = [...el.querySelectorAll('.row')].map(r => r.dataset.row), i = all.indexOf(g.dataset.grip), rest = all.filter(x => x !== g.dataset.grip), to = i + by; if (to < 0 || to > rest.length) return; put(dropped(g.dataset.grip, rest[to - 1], rest[to])); el.querySelector(`[data-grip="${g.dataset.grip}"]`)?.focus(); });
-  addEventListener('click', e => { const s = e.target.closest?.('[data-solo]')?.dataset.solo; if (!s) return; if (s === 'none') { S.solo.clear(); changed('solo'); } else solo(s === 'amp' ? s : +s); });
+  addEventListener('click', e => { if (e.target.closest?.('[data-ampflip]')) return flipAmp(); const s = e.target.closest?.('[data-solo]')?.dataset.solo; if (!s) return; if (s === 'none') { S.solo.clear(); changed('solo'); } else solo(s === 'amp' ? s : +s); });
 }
 export function united(order) {
   for (const [pre, start, end] of [[A, DIV, MID], [B, MID, MIX]]) if (!(order.indexOf(start) < order.indexOf(pre) && order.indexOf(pre) < order.indexOf(end))) { order = order.filter(x => x !== pre); order.splice(order.indexOf(start) + 1, 0, pre); }
