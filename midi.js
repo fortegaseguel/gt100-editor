@@ -1,6 +1,7 @@
 // MIDI por Bluetooth (o por el USB del equipo) desde el navegador. Envía y arma mensajes SysEx completos.
 const SERVICE = '03b80e5a-ede8-4b33-a751-6ce34ec4c700', DATA = '7772e5db-3868-4112-a1a9-f2669d106bf3';
 const wait = ms => new Promise(r => setTimeout(r, ms));
+const limit = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(what + ' tardó demasiado')), ms); })]).finally(() => clearTimeout(t)); };
 export const PACKET = 20;      // lo que cabe en cualquier conexión Bluetooth LE
 
 /** Divide un SysEx en paquetes del estándar MIDI por Bluetooth. */
@@ -27,14 +28,20 @@ export class Unpacker {
 
 /** Puente común: `onmessage` recibe cada SysEx; `onclose`, el corte de la conexión. */
 export class Bluetooth {
-  onmessage = () => {}; onclose = () => {}; kind = 'Bluetooth';
+  onmessage = () => {}; onclose = () => {}; kind = 'Bluetooth'; packets = 0; notes = [];
   static available = () => !!navigator.bluetooth;
   /** `all`: muestra todo lo que haya cerca, por si el transmisor no se anuncia como MIDI. */
-  static async choose(all = false) { const t = new Bluetooth(); t.device = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERVICE] } : { filters: [{ services: [SERVICE] }] }); t.name = t.device.name || 'MIDI Bluetooth'; t.device.addEventListener('gattserverdisconnected', () => t.onclose()); await t.open(); return t; }
+  static async choose(all = false) { const t = new Bluetooth(); t.device = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERVICE] } : { filters: [{ services: [SERVICE] }] }); t.name = t.device.name || 'MIDI Bluetooth'; t.device.addEventListener('gattserverdisconnected', () => t.onclose()); return t; }
+  /** Si algo falla no corta la conexión: cortar a mitad de la vinculación la cancela. */
   async open() {
-    const gatt = await this.device.gatt.connect(), s = await gatt.getPrimaryService(SERVICE).catch(e => { gatt.disconnect?.(); throw e.name === 'NotFoundError' ? new Error('Ese aparato no es un transmisor MIDI. Elige el MidiPortA.') : e; }), c = await s.getCharacteristic(DATA), u = new Unpacker(); this.old?.(); this.c = c;
-    const hear = e => { const v = e.target.value; for (const m of u.feed(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))) this.onmessage(m); };
-    c.addEventListener('characteristicvaluechanged', hear); this.old = () => c.removeEventListener('characteristicvaluechanged', hear); await c.startNotifications();
+    const note = x => { this.notes.push(x); }, gatt = await limit(this.device.gatt.connect(), 20000, 'La conexión');
+    let s; try { s = await limit(gatt.getPrimaryService(SERVICE), 20000, 'El servicio MIDI'); } catch (e) { if (e.name === 'NotFoundError' && !/midi/i.test(this.name)) { gatt.disconnect(); throw Object.assign(new Error('Ese aparato no es un transmisor MIDI. Elige el MidiPortA.'), { fatal: true }); } throw e; }
+    const c = await limit(s.getCharacteristic(DATA), 20000, 'El canal MIDI'), u = new Unpacker(); this.old?.(); this.c = c;
+    const hear = e => { const v = e.target.value; if (!v.byteLength) return; this.packets++; for (const m of u.feed(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))) this.onmessage(m); };
+    c.addEventListener('characteristicvaluechanged', hear); this.old = () => c.removeEventListener('characteristicvaluechanged', hear);
+    // El estándar pide leer al conectar. Si el transmisor exige vincularse, Android lo pregunta aquí y no a mitad de un mensaje.
+    if (c.properties.read) try { await limit(c.readValue(), 35000, 'La vinculación'); } catch (e) { note('lectura: ' + e.message); }
+    await limit(c.startNotifications(), 35000, 'La escucha');
   }
   async send(m) {
     for (const p of pack(m)) {

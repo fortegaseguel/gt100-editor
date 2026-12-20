@@ -14,9 +14,9 @@ const guess = still(estimate, 160), store = still(() => { try { localStorage.dra
 function drawBar() {
   const s = S.status, off = !s.connected || (s.job && !s.job.done && s.job.kind !== 'buscar'); const at = target ?? S.slot; $('#slot').textContent = at == null ? 'Sin posición' : place(at); $('#name').textContent = (target == null ? patchName() : S.names[target]?.name) || '(sin nombre)'; $('#dirty').hidden = target != null || !isDirty(); $('#prev').disabled = $('#next').disabled = off; offline();
   $('#undo').disabled = !S.past.length; $('#redo').disabled = !S.future.length; $('#test').disabled = $('#write').disabled = off || s.readOnly || target != null; $('#back').hidden = !s.canUndo; $('#back').disabled = off; $('#livebox').hidden = !s.canUndo || s.readOnly;
-  if (LOCAL) { const l = $('#link'); l.hidden = false; l.textContent = s.connected ? 'Conectado' : 'Conectar'; l.classList.toggle('main', !s.connected); }
+  if (LOCAL) { const l = $('#link'); l.hidden = false; l.textContent = s.connected ? '✓ Conectado' : s.joining ? 'Conectando...' : 'Conectar'; l.classList.toggle('main', !s.connected); }
   if (!s.canUndo && S.live) { S.live = false; $('#live').checked = false; }
-  const st = $('#status'); st.className = s.connected ? 'ok' : 'bad'; st.innerHTML = !s.connected ? `<b>✕ Sin pedalera.</b> ${esc(s.error || 'Buscando la GT-100...')} Puedes seguir editando.` : `<b>✓ Conectada.</b> Suena: ${esc(s.current || '–')}${s.sound ? ` (${esc(s.sound)})` : ''}${s.demo ? ' · <b>pedalera simulada</b>' : ''}${s.readOnly ? ' · <b>solo lectura: Probar y WRITE están bloqueados</b>' : ''}`;
+  const st = $('#status'); st.className = s.connected ? 'ok' : 'bad'; st.innerHTML = s.joining ? `<b>… Conectando.</b> ${esc(s.joining)}` : !s.connected ? `<b>✕ Sin pedalera.</b> ${esc(s.error || 'Buscando la GT-100...')} Puedes seguir editando.` : `<b>✓ Conectada${s.link === 'Bluetooth' ? ` por Bluetooth a ${esc(s.via)}` : ''}.</b> Suena: ${esc(s.current || '–')}${s.sound ? ` (${esc(s.sound)})` : ''}${s.demo ? ' · <b>pedalera simulada</b>' : ''}${s.readOnly ? ' · <b>solo lectura: Probar y WRITE están bloqueados</b>' : ''}`;
 }
 onChange(why => {
   drawBar(); if (why === 'status') return; store(); if (['load', 'saved'].includes(why)) follow();
