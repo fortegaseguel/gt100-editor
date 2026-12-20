@@ -21,9 +21,10 @@ const pause = ms => new Promise(r => setTimeout(r, ms)), CHECK = ' Revisa: la GT
 async function join(l, rounds, say = () => {}) {
   const bt = l instanceof Bluetooth, tell = t => { phase = t; say(t); }; joining = l;
   try {
-    for (let r = 0; r < (bt ? rounds : 1); r++) {
-      if (r) { pedal.detach(); l.close(); await pause(join.rest * r); } if (joining !== l) return false;
-      if (bt) { tell(r ? `Reintentando con ${l.name} (${r + 1} de ${rounds})...` : `Conectando con ${l.name}. Si Android pide vincularlo, acepta y espera.`); try { await l.open(); } catch (e) { if (e.fatal) throw e; l.notes.push(e.message); l.opened = false; continue; } if (joining !== l) { l.close(); return false; } l.opened = true; }
+    // Conectado pero mudo: cortar haría que Android pida vincular otra vez. Primero se piden los datos de nuevo sin cortar.
+    let kept = 0; for (let r = 0; r < (bt ? rounds : 1) + kept; r++) {
+      const keep = bt && r > 0 && kept < 2 && l.alive && !l.packets; if (keep) { kept++; pedal.release(); await pause(join.rest); } else if (r) { pedal.detach(); l.close(); await pause(join.rest * (r - kept)); } if (joining !== l) return false;
+      if (bt) { tell(keep ? `${l.name} está conectado, pero no llegan datos. Los pido de nuevo sin cortar...` : r ? `Reintentando con ${l.name} (${r + 1 - kept} de ${rounds})...` : `Conectando con ${l.name}. Si Android pide vincularlo, acepta y espera.`); try { await l.open(); } catch (e) { if (e.fatal) throw e; l.notes.push(e.message); l.opened = false; continue; } if (joining !== l) { l.close(); return false; } l.opened = true; }
       tell(`${l.name} conectado por Bluetooth. Esperando a la GT-100...`.replace(bt ? '' : ' por Bluetooth', '')); pedal.attach(l);
       for (const end = performance.now() + (r ? join.next : join.first); pedal.link === l && joining === l;) { if (await pedal.poll().catch(() => false)) return joining === l; if (!bt || performance.now() > end) break; }
     }
@@ -41,7 +42,7 @@ export async function connect(made, say, rounds = 3) {
   const l = await made; l.cancelled = false; link = null; if (l instanceof Bluetooth) { last = l; l.notes = []; l.packets = 0; l.opened = false; } error = ''; const heard = pedal.heard;
   if (!await join(l, rounds, say)) {
     const stopped = l.cancelled; if (joining || link) throw new Error('Conexión cancelada.'); pedal.detach(); l.close(); link = null;
-    error = stopped ? '' : l instanceof Bluetooth && !l.opened ? `No se pudo completar la conexión con ${l.name}. Apágalo y enciéndelo, y prueba de nuevo.` : pedal.heard > heard ? `${l.name} recibe datos de la GT-100, pero no su respuesta completa. Acércate y prueba de nuevo.` : l.packets ? `${l.name} conectó y recibe MIDI, pero la GT-100 no contesta lo que le pregunto. Revisa el lado de MIDI IN y que MIDI IN SELECT esté en MIDI.` : `${l.name} conectó, pero la GT-100 no contesta.` + CHECK;
+    error = stopped ? '' : l instanceof Bluetooth && !l.opened ? `No se pudo completar la conexión con ${l.name}. Apágalo y enciéndelo, y prueba de nuevo.` : pedal.heard > heard ? `${l.name} recibe datos de la GT-100, pero no su respuesta completa. Acércate y prueba de nuevo.` : l.packets ? `${l.name} conectó y recibe MIDI, pero la GT-100 no contesta lo que le pregunto. Revisa el lado de MIDI IN y que MIDI IN SELECT esté en MIDI.` : `${l.name} conectó, pero la GT-100 no contesta.` + (l instanceof Bluetooth ? ` No llegó ningún dato. Si este equipo te pide vincular una y otra vez, no está guardando la vinculación: olvida ${l.name} en sus ajustes de Bluetooth, reinícialo y prueba con tus otros equipos apagados.` : '') + CHECK;
     throw Object.assign(new Error(error || 'Conexión cancelada.'), { detail: l instanceof Bluetooth && !stopped ? `paquetes ${l.packets}, SysEx ${pedal.heard - heard}${l.c ? ', canal ' + ['read', 'write', 'writeWithoutResponse', 'notify'].filter(k => l.c.properties[k]).join('/') : ''}${l.notes.length ? ', ' + [...new Set(l.notes)].join('; ') : ''}` : '' });
   }
   link = l; cut = false; if (l instanceof Bluetooth) keep('ultimo', l.name); toast('Conectado a ' + l.name + '. Leyendo lo que suena...'); navigator.wakeLock?.request('screen').catch(() => {}); navigator.storage?.persist?.(); scan(); return l.name;

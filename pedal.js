@@ -33,6 +33,8 @@ const nameOf = m => Array.from({ length: 16 }, (_, i) => String.fromCharCode(m[i
 export class Pedal {
   constructor(params) { this.layout = new Layout(params); this.link = null; this.inbox = []; this.size = 128; this.queue = Promise.resolve(); this.before = null; this.current = ''; this.sound = ''; this.onclose = () => {}; this.heard = 0; }
   attach(link) { this.detach(); this.link = link; this.trusted = false; this.size = 128; this.before = null; link.onmessage = m => { this.heard++; this.inbox.push(m); this.bell?.(); }; link.onclose = () => { this.link = null; this.bell?.(); this.onclose(link); }; }
+  /** Suelta el puente sin cortarlo. */
+  release() { this.link = null; }
   detach() { const l = this.link; this.link = null; l?.close(); }
   /** Un pedido a la vez: las respuestas no se mezclan. */
   talk(work) { const run = this.queue.then(() => { if (!this.link) throw new Error('Sin conexión con la pedalera. Pulsa Conectar.'); return work(); }); this.queue = run.catch(() => {}); return run; }

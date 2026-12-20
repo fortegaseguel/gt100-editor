@@ -35,8 +35,11 @@ export class Bluetooth {
   /** Un aparato recordado solo se puede conectar después de oírlo cerca. */
   static async near(d, ms = 12000) { if (!d.watchAdvertisements) return; const stop = new AbortController(); try { await limit(new Promise((ok, no) => { d.addEventListener('advertisementreceived', ok, { once: true }); d.watchAdvertisements({ signal: stop.signal }).catch(no); }), ms, 'La búsqueda'); } catch {} finally { stop.abort(); } }
   static from(device) { const t = new Bluetooth(); t.device = device; t.name = t.device.name || 'MIDI Bluetooth'; t.device.addEventListener('gattserverdisconnected', () => t.onclose()); return t; }
+  get alive() { return this.device.gatt.connected === true; }
   /** Si algo falla no corta la conexión: cortar a mitad de la vinculación la cancela. */
   async open() {
+    // Volver a abrir sin cortar: se apaga la escucha para pedirla de nuevo, ahora quizá ya vinculado.
+    if (this.alive) { this.notes.push('escucha pedida de nuevo'); try { await limit(Promise.resolve(this.c?.stopNotifications?.()), 3000, 'Apagar la escucha'); } catch {} }
     const note = x => { this.notes.push(x); }, gatt = await limit(this.device.gatt.connect(), 20000, 'La conexión');
     let s; try { s = await limit(gatt.getPrimaryService(SERVICE), 20000, 'El servicio MIDI'); } catch (e) { if (e.name === 'NotFoundError' && !/midi/i.test(this.name)) { gatt.disconnect(); throw Object.assign(new Error('Ese aparato no es un transmisor MIDI. Elige el MidiPortA.'), { fatal: true }); } throw e; }
     const c = await limit(s.getCharacteristic(DATA), 20000, 'El canal MIDI'), u = new Unpacker(); this.old?.(); this.c = c;
