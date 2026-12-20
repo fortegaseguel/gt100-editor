@@ -1,5 +1,8 @@
 // La conversación con la GT-100, sin computador: leer, probar en el patch temporal y guardar (WRITE).
 const ASK = 0x11, SET = 0x12; export const TEMP = [0x60, 0];
+/** Únicos ajustes generales que la app puede cambiar: si cada pedal obedece al preset. [página, dirección, valor para que obedezca] */
+export const FEET = { acc: [0, 0x42, 0], sw: [0, 0x44, 0], c1: [0, 0x45, 0], c2: [0, 0x46, 0], loop: [1, 0x01, 0] };
+const ofFeet = (address, data) => address[0] === 0 && address[1] === 0 && data.length === 1 && data[0] <= 1 && Object.values(FEET).some(([p, a]) => p === address[2] && a === address[3]);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 export const base = slot => [(slot < 200 ? 0x10 : 0x20) + Math.floor(slot % 200 / 128), slot % 200 % 128];
 export const place = i => `${i < 200 ? 'U' : 'P'}${String(Math.floor(i % 200 / 4) + 1).padStart(2, '0')}-${i % 4 + 1}`;
@@ -35,7 +38,7 @@ export class Pedal {
   talk(work) { const run = this.queue.then(() => { if (!this.link) throw new Error('Sin conexión con la pedalera. Pulsa Conectar.'); return work(); }); this.queue = run.catch(() => {}); return run; }
 
   async emit(command, address, data) {
-    const slot = address[0] * 256 + address[1]; if (command !== ASK && !(command === SET && (slot === 0x6000 || (slot >= 0x1000 && slot <= 0x1147)))) throw new Error('Escritura bloqueada: solo se permite el patch temporal y los patches U.');
+    const slot = address[0] * 256 + address[1]; if (command !== ASK && !(command === SET && (slot === 0x6000 || (slot >= 0x1000 && slot <= 0x1147) || ofFeet(address, data)))) throw new Error('Escritura bloqueada: solo se permite el patch temporal, los patches U y el modo de los pedales.');
     if (!this.link) throw new Error('Se cortó la conexión con la pedalera.'); await this.link.send(sysex(command, address, data));
   }
   async next(ms) { const end = performance.now() + ms; while (!this.inbox.length) { const left = end - performance.now(); if (left <= 0 || !this.link) return null; await new Promise(r => { const t = setTimeout(r, left); this.bell = () => { clearTimeout(t); r(); }; }); this.bell = null; } return parse(this.inbox.shift()) || {}; }
@@ -62,6 +65,14 @@ export class Pedal {
   }
   read(where, say) { return this.talk(() => this._read(where, say)); }
   async poll() { return this.talk(async () => { const a = await this.ask([...TEMP, 0, 0], 16), b = a && await this.ask([...TEMP, 6, 0x40], 2); if (!a) return false; this.current = nameOf(a); if (b) this.sound = b[0x40] ? 'A + B' : b[0x41] ? 'B' : 'A'; return true; }); }
+
+  async _feet() {
+    const a = await this.ask([0, 0, 0, 0x40], 8), b = await this.ask([0, 0, 1, 0], 2), f = await this.ask([0, 0, 2, 0x60], 1); if (!a || !b) throw new Error('La pedalera no entregó el modo de los pedales.');
+    const out = { fixed: f?.[0x60] ?? null }; for (const k in FEET) { const [p, at, ok] = FEET[k], v = (p ? b : a)[at]; out[k] = v === undefined ? null : v === ok; } return out;
+  }
+  /** ¿Cada pedal hace lo que dice el preset, o una función fija para todos? */
+  feet() { return this.talk(() => this._feet()); }
+  obey(foot, on) { return this.talk(async () => { const [p, at, ok] = FEET[foot]; await this.emit(SET, [0, 0, p, at], [on ? ok : 1 - ok]); await wait(150); const now = await this._feet(); if (now[foot] !== on) throw new Error('La pedalera no aplicó el cambio. Hazlo en ella, con el botón SYSTEM.'); return now; }); }
 
   // Lo no documentado solo se compara si la pedalera lo entregó.
   differ(mem, now) { return diff(mem, now).filter(k => k in now || this.layout.known.has(k)); }

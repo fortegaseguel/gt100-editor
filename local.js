@@ -118,6 +118,7 @@ function look({ key, levels, dest, eq }) {
 
 const A = {
   async read({ slot = null, fresh = false }) { if (slot !== null) { const m = await pedal.read(base(slot)); return answer(m, { slot }); } const m = await pedal.read(); live = { ...m }; sounding = m; pedal.current = nameOf(m).padEnd(16); if (fresh) pedal.before = null; found = await locate(m); return answer(m, { slot: found }); },
+  feet: () => pedal.feet(), obey: ({ foot, on }) => pedal.obey(foot, !!on),
   names: () => ({ names, done: !scanning }), blank: () => ({ patch: T.blank, name: 'NUEVO' }),
   async test({ patch, slot = null }) { const m = whole(fromHex(patch)), changed = await pedal.test(m); live = { ...m }; found = slot; sounding = null; return { changed }; },
   async undo() { const m = await pedal.undoTest(); live = { ...m }; sounding = m; found = await locate(m); return { name: nameOf(m) }; },

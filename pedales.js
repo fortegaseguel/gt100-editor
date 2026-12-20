@@ -1,5 +1,5 @@
 // Qué enciende o apaga cada pedal. Usa la función propia del pedal y, para el resto, asignaciones (ASSIGN) libres.
-import { $, S, T, get, word, chain, edit, esc, toast, changed, hooks } from './nucleo.js';
+import { $, S, T, LOCAL, api, attempt, dialog, get, word, chain, edit, esc, toast, changed, hooks } from './nucleo.js';
 import { BLOCKS } from './iconos.js';
 import { info, switchOf } from './cadena.js';
 
@@ -18,8 +18,8 @@ function links(foot) {
   for (const n of N) { const k = 'ASSIGN' + n; if (get(k + ': ON/OFF') && word(k + ': SOURCE') === f.source) { const p = pathFrom(k), path = p && (p === 'DIVIDER: CH SELECT' || blocks().some(b => b.path === p)) ? p : null; out.push({ k, n, path, text: T.targets[get(k + ': TARGET')], lo: k + ': TARGET MIN', hi: k + ': TARGET MAX', mode: k + ': SOURCE MODE' }); } }
   return out;
 }
-let seen = null, list = [];
-function blocks() { const now = chain().join(); if (seen !== now) { seen = now; list = [...chain().filter(id => id !== 2 && id !== 3 && id < 16 && switchOf(id) && targetOf(switchOf(id)) >= 0).map(id => ({ id, path: switchOf(id) })), { id: 'amp', path: 'DIVIDER: CH SELECT' }]; } return list; }
+let seen = null, shown = [];
+function blocks() { const now = chain().join(); if (seen !== now) { seen = now; shown = [...chain().filter(id => id !== 2 && id !== 3 && id < 16 && switchOf(id) && targetOf(switchOf(id)) >= 0).map(id => ({ id, path: switchOf(id) })), { id: 'amp', path: 'DIVIDER: CH SELECT' }]; } return shown; }
 
 function join(foot, path) {
   const f = FEET[foot], now = get(path), mine = links(foot), mode = mine.length ? get(mine[0].mode) : 1, fn = f.own ? T.by[f.own + ': FUNC'].enum.indexOf(funcOf(path)) : -1;
@@ -36,29 +36,45 @@ hooks.push(values => { let more = null; for (const k in values) if (/(: ON\/OFF|
 export function realign(m) { const was = S.mem; S.mem = m; try { for (const b of blocks()) { const x = follow(b.path, get(b.path)); for (const k in x) { const p = T.by[k]; if (p.size === 1) m[p.a] = x[k]; else { m[p.a] = x[k] >> 7; m[p.a + 1] = x[k] & 127; } } } } finally { S.mem = was; } }
 
 const act = (path, l) => { const a = get(l.lo), b = get(l.hi), ch = path === 'DIVIDER: CH SELECT'; return a === b ? 'no cambia' : ch ? `pasa al canal ${'AB'[b]}` : b ? 'se enciende' : 'se apaga'; };
-const loopNote = '<p class="tip"><b>Falta un ajuste en la pedalera, una sola vez:</b> botón SYSTEM, perilla 4 hasta PHRASE LOOP y perilla 8 (PEDAL FUNC) en OFF. Si no, ese pedal sigue activando el looper.</p>';
-const prefNote = '<p class="note">Si ACCEL/CTL no responde, revisa en SYSTEM que su PREFERENCE esté en PATCH. En SYSTEM ignora lo que guarda el preset.</p>';
+// ---- ¿el pedal obedece al preset? Es un ajuste general de la pedalera: se lee de ella y se cambia solo si lo pides.
+let feet = null, asked = 0;
+async function look() {
+  if (!LOCAL) return; if (!S.status.connected) { feet = null; asked = 0; return; } if (Date.now() - asked < 8000) return; asked = Date.now();
+  const was = JSON.stringify(feet); try { feet = await api('feet'); } catch { feet = null; } if (JSON.stringify(feet) !== was) changed('panel');
+}
+const fixedName = () => feet?.fixed == null ? 'una función fija' : `<b>${esc(T.by['CTL/EXP: ACCEL/CTL: FUNC'].enum[feet.fixed] ?? 'una función fija')}</b>`;
+const obeyNote = foot => {
+  const f = FEET[foot], ok = feet?.[foot] ?? null;
+  if (ok === true) return ''; if (ok === false) return `<div class="altered"><p><b>✕ ${esc(f.name)} no está obedeciendo al preset.</b> ${foot === 'loop' ? 'La pedalera lo usa para el looper (Phrase Loop).' : `La pedalera lo tiene en SYSTEM${foot === 'acc' ? `: hace ${fixedName()} en todos los presets` : ', con una función fija para todos los presets'}.`} Por eso tus asignaciones no responden.</p><button class="main" data-obey="${foot}">Hacer que obedezca</button></div>`;
+  return foot === 'loop' ? '<p class="tip"><b>Si sigue activando el looper:</b> en la pedalera, botón SYSTEM, perilla 4 hasta PHRASE LOOP y perilla 8 (PEDAL FUNC) en OFF.</p>' : foot === 'acc' ? '<p class="note">Si ACCEL/CTL no responde, revisa en SYSTEM que su PREFERENCE esté en PATCH. En SYSTEM ignora lo que guarda el preset.</p>' : '';
+};
+const backNote = foot => feet?.[foot] === true && ['acc', 'loop'].includes(foot) ? `<p class="note">✓ Obedece a cada preset. <button class="link" data-unobey="${foot}">${foot === 'loop' ? 'Devolverlo al looper' : `Volver a ${fixedName().replace(/<\/?b>/g, '')} en todos`}</button></p>` : '';
+function askObey(foot, on) {
+  const name = esc(FEET[foot].name), d = dialog(`<h2>${on ? `¿Que ${name} obedezca al preset?` : `¿Devolver ${name} a su función fija?`}</h2><p>${on ? foot === 'loop' ? 'El pedal dejará de controlar el looper y hará lo que asignes en cada preset.' : `El pedal dejará de hacer ${foot === 'acc' ? fixedName() : 'su función fija'} en todos los presets y hará lo que diga cada uno. En los presets donde no tenga nada asignado, no hará nada.` : 'Las asignaciones de tus presets no se borran, pero el pedal las ignorará.'}</p><p class="note">Es un ajuste general de la pedalera, no del preset, así que no depende de WRITE. Puedes devolverlo desde Pedales y asignaciones.</p><div class="form end"><button data-close>Cancelar</button><button class="main" id="yes">${on ? 'Sí, que obedezca' : 'Sí, devolver'}</button></div>`);
+  $('#yes').onclick = e => attempt(async () => { feet = await api('obey', { foot, on }); asked = Date.now(); d.close(); changed('panel'); toast(on ? `Listo: ${FEET[foot].name} ahora obedece a cada preset.` : `${FEET[foot].name} volvió a su función fija.`); }, e.target);
+}
 const chip = (foot, path, label, l) => `<button class="foot" aria-pressed="${!!l}" data-pedal="${foot}" data-block="${path}"><b>${l ? '✓ ' : ''}${esc(label)}</b><small>${l ? act(path, l) + ' al pisar' : 'sin asignar'}</small></button>`;
 /** Para poner dentro de cada bloque. */
 export function pedalBox(id) {
-  const path = pathOf(id); if (!path || targetOf(path) < 0) return ''; const at = foot => links(foot).find(l => l.path === path), feet = ALL.filter(x => MAIN.includes(x) || at(x)); if (id === 'amp' && get('DIVIDER: MODE') && !feet.some(at)) return '';
-  const mates = feet.filter(at).map(x => { const o = links(x).filter(l => l.path !== path); return o.length ? `${FEET[x].name} también cambia: ${o.map(l => l.path ? titles(l.path) : l.text).join(', ')}.` : ''; }).filter(Boolean).join(' ');
-  return `<section class="group"><h3>${id === 'amp' ? 'Cambiar de canal con un pedal' : 'Encender o apagar con un pedal'}</h3><div class="feet">${feet.map(x => chip(x, path, FEET[x].name, at(x))).join('')}</div>${mates ? `<p class="note">${esc(mates)}</p>` : ''}${at('loop') ? loopNote : ''}${at('acc') ? prefNote : ''}<div class="form"><button data-open2="pedals">Ver todos los pedales</button></div></section>`;
+  look(); const path = pathOf(id); if (!path || targetOf(path) < 0) return ''; const at = foot => links(foot).find(l => l.path === path), list = ALL.filter(x => MAIN.includes(x) || at(x)); if (id === 'amp' && get('DIVIDER: MODE') && !list.some(at)) return '';
+  const mates = list.filter(at).map(x => { const o = links(x).filter(l => l.path !== path); return o.length ? `${FEET[x].name} también cambia: ${o.map(l => l.path ? titles(l.path) : l.text).join(', ')}.` : ''; }).filter(Boolean).join(' ');
+  return `<section class="group"><h3>${id === 'amp' ? 'Cambiar de canal con un pedal' : 'Encender o apagar con un pedal'}</h3><div class="feet">${list.map(x => chip(x, path, FEET[x].name, at(x))).join('')}</div>${mates ? `<p class="note">${esc(mates)}</p>` : ''}${list.filter(at).map(obeyNote).join('')}<div class="form"><button data-open2="pedals">Ver todos los pedales</button></div></section>`;
 }
 function card(foot) {
   const f = FEET[foot], mine = links(foot), other = mine.filter(l => !l.path), mode = mine.length ? get(mine[0].mode) : 1;
-  return `<section class="group"><h3>${esc(f.name)}</h3><p class="note">Toca todos los bloques que debe cambiar a la vez.</p><div class="feet">${blocks().filter(b => b.id !== 'amp' || !get('DIVIDER: MODE') || mine.some(l => l.path === b.path)).map(b => chip(foot, b.path, titles(b.path), mine.find(l => l.path === b.path))).join('')}</div>
+  return `<section class="group"><h3>${esc(f.name)}</h3>${mine.length || feet?.[foot] === false && MAIN.includes(foot) ? obeyNote(foot) : ''}<p class="note">Toca todos los bloques que debe cambiar a la vez.</p><div class="feet">${blocks().filter(b => b.id !== 'amp' || !get('DIVIDER: MODE') || mine.some(l => l.path === b.path)).map(b => chip(foot, b.path, titles(b.path), mine.find(l => l.path === b.path))).join('')}</div>
     ${other.length ? `<p class="warn">Este pedal además hace: ${other.map(l => `<b>${esc(l.text)}</b>`).join(', ')}. <button data-clear="${foot}">Quitar eso</button></p>` : ''}
-    ${mine.length ? `<div class="seg" role="radiogroup" aria-label="Cómo actúa ${esc(f.name)}">${[[1, 'Pisar y queda'], [0, 'Solo mientras piso']].map(([v, t]) => `<button role="radio" aria-checked="${mode === v}" data-pmode="${v}" data-of="${foot}">${t}</button>`).join('')}</div>` : ''}${mine.length && foot === 'loop' ? loopNote : ''}${mine.length && foot === 'acc' ? prefNote : ''}</section>`;
+    ${mine.length ? `<div class="seg" role="radiogroup" aria-label="Cómo actúa ${esc(f.name)}">${[[1, 'Pisar y queda'], [0, 'Solo mientras piso']].map(([v, t]) => `<button role="radio" aria-checked="${mode === v}" data-pmode="${v}" data-of="${foot}">${t}</button>`).join('')}</div>` : ''}${mine.length ? backNote(foot) : ''}</section>`;
 }
 export function pedalCards() {
+  look();
   const r = kept(), n = free().length;
   return `<p class="note">Se guarda en este preset con WRITE. ${n ? `Quedan ${n} ${n === 1 ? 'asignación libre' : 'asignaciones libres'}.` : '<b>No quedan asignaciones libres.</b>'}</p>${MAIN.map(card).join('')}<details data-more="Otros pedales"><summary>Pedales externos e interruptor de expresión</summary>${MORE.map(card).join('')}</details>
     <section class="group"><h3>Asignaciones reservadas</h3><p class="note">La app no usa las marcadas con 🔒. Déjalas así si las ocupa tu pedalera MIDI.</p><div class="feet small">${N.map(i => `<button class="foot" aria-pressed="${r.includes(i)}" data-keep="${i}" aria-label="Asignación ${i}, ${r.includes(i) ? 'reservada' : 'disponible para la app'}"><b>${r.includes(i) ? '🔒 ' : ''}${i}</b><small>${get(`ASSIGN${i}: ON/OFF`) ? esc(word(`ASSIGN${i}: SOURCE`)) : 'sin usar'}</small></button>`).join('')}</div></section>`;
 }
 export function watchPedals(open) {
   $('#panel').addEventListener('click', e => {
-    const b = e.target.closest('button'), d = b?.dataset; if (!b) return; if (d.open2) return open(d.open2);
+    const b = e.target.closest('button'), d = b?.dataset; if (!b) return; if (d.obey) return askObey(d.obey, true); if (d.unobey) return askObey(d.unobey, false); if (d.open2) return open(d.open2);
     if (d.pedal) { const l = links(d.pedal).filter(l => l.path === d.block); l.length ? edit(Object.assign({}, ...l.map(off))) : join(d.pedal, d.block); }
     if (d.clear) edit(Object.assign({}, ...links(d.clear).filter(l => !l.path).map(off))); if (d.pmode) edit(Object.fromEntries(links(d.of).map(l => [l.mode, +d.pmode])));
     if (d.keep) { const n = +d.keep, r = kept(); localStorage.reservadas = JSON.stringify(r.includes(n) ? r.filter(x => x !== n) : [...r, n].sort()); changed('panel'); }
