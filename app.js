@@ -14,7 +14,7 @@ const guess = still(estimate, 160), store = still(() => { try { localStorage.dra
 // ---- cambios sin guardar: cada preset conserva los suyos aunque pases a otro
 const slotKey = (s = S.slot) => s ?? 'n', drafts = () => Object.entries(S.drafts);
 function track(why) {
-  const k = slotKey(); if (isDirty()) { const base = JSON.parse(S.saved || '{}'); S.drafts[k] = { patch: toHex(), name: patchName(), base: S.saved ? toHex(base) : null, was: Array.from({ length: 16 }, (_, i) => String.fromCharCode(base[i] ?? 32)).join('').trimEnd() }; }
+  const k = slotKey(); if (isDirty()) { const base = JSON.parse(S.saved || '{}'); S.drafts[k] = { off: why === 'load' ? !!S.drafts[k]?.off : !S.status.connected, patch: toHex(), name: patchName(), base: S.saved ? toHex(base) : null, was: Array.from({ length: 16 }, (_, i) => String.fromCharCode(base[i] ?? 32)).join('').trimEnd() }; }
   else if (why !== 'load' || S.travel) delete S.drafts[k];       // abrir un preset no borra lo que tenía pendiente
 }
 
@@ -57,23 +57,40 @@ function temporary() { const t = S.hear ?? soloed(); try { if (t) localStorage.t
 const isTemporary = patch => { try { const t = JSON.parse(localStorage.temporal || 'null'); return !!t && alike(fromHex(t), fromHex(patch)); } catch { return false; } };
 async function sendLive() {
   if (S.leveling || LOCAL && (!S.status.connected || syncing)) return; if (sending) { pending = true; return; } sending = true; const name = patchName();
-  try { await api('tweak', { patch: temporary() ?? toHex(), slot: S.slot }); known = name; if (LOCAL) S.status.canUndo = (await state()).canUndo; drawBar(); } catch (e) { S.live = false; $('#live').checked = false; toast('En vivo se apagó: ' + e.message, 'bad'); } sending = false; if (pending && S.live) { pending = false; sendLive(); } else if (S.live) arrived();
+  try { await api('tweak', { patch: temporary() ?? toHex(), slot: S.slot }); known = name; lastSent = toHex(); if (LOCAL) S.status.canUndo = (await state()).canUndo; drawBar(); } catch (e) { S.live = false; $('#live').checked = false; toast('En vivo se apagó: ' + e.message, 'bad'); } sending = false; if (pending && S.live) { pending = false; sendLive(); } else if (S.live) arrived();
 }
 
 // ---- sincronizar: al conectar, y cuando cambias de preset en la pedalera, se abre lo que está sonando
-let syncing = false, known = null, odd = 0, waiting = false;
+let syncing = false, known = null, odd = 0, waiting = false, lastSent = null, clean = false;
+/** Lo descartado solo queda un tiempo en Respaldos, por si hacía falta. */
+const discarded = () => { try { return JSON.parse(localStorage.descartados || '[]'); } catch { return []; } };
+function stash(patch, name) { const d = new Date(), z = n => String(n).padStart(2, '0'); try { localStorage.descartados = JSON.stringify([{ file: `Sin guardar ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())} ${name}`, name, patch }, ...discarded()].slice(0, 20)); } catch {} }
+/** Cambios que ya habían sonado en la pedalera y ella perdió. Los hechos sin conexión se conservan. */
+function dropDrafts() { let n = 0; for (const [k, x] of drafts()) if (!x.off) { stash(x.patch, x.name); delete S.drafts[k]; n++; } return n; }
+const dropped = n => ` ${n === 1 ? 'Se descartó un cambio' : `Se descartaron ${n} cambios`} sin guardar; hay copia en Respaldos.`;
 async function sync(back) {
   if (syncing) return; syncing = true; S.live = false; let at = null; drawBar();
   try {
-    const r = await api('read', { fresh: !back }); if (back && r.name === known) return;       // solo se cortó la conexión: sigue lo que estabas editando
+    const r = await api('read', { fresh: !back }); if (back && r.name === known) {
+      const now = fromHex(r.patch), base = S.saved ? JSON.parse(S.saved) : null, reset = base && lastSent && alike(now, base) && !alike(fromHex(lastSent), base);
+      if (!reset || S.drafts[slotKey()]?.off) return;       // solo se cortó la conexión: sigue lo que estabas editando
+      const n = dropDrafts(); replace(toHex(base), { saved: true }); toast(`La pedalera se reinició.${dropped(Math.max(n, 1))}`); return;
+    }
     // Suena justo lo que tenías abierto, aunque no esté guardado: no se pierde cuál es su posición ni qué había guardado ahí.
     if (isTemporary(r.patch) || S.slot != null && alike(fromHex(r.patch), S.mem)) { known = r.name; waiting = false; at = S.slot; changed('place'); toast(`Sincronizado: ${r.name}${isDirty() ? ', con tus cambios sin guardar' : ''}.`); return; }
-    const left = isDirty() ? patchName() : ''; known = r.name; waiting = r.slot == null; replace(r.patch, { slot: r.slot ?? null, saved: true }); toast(`Sincronizado: ${r.name}.${left ? ` Tus cambios de ${left} quedaron en Sin guardar.` : ''}`); at = r.slot;
+    clean = LOCAL && known === null; const n = clean ? dropDrafts() : 0, left = isDirty() && S.drafts[slotKey()] ? patchName() : ''; known = r.name; waiting = r.slot == null; replace(r.patch, { slot: r.slot ?? null, saved: true }); toast(`Sincronizado: ${r.name}.${n ? dropped(n) : ''}${left ? ` Tus cambios de ${left} quedaron en Sin guardar.` : ''}`); at = r.slot;
   } catch (e) { toast(e.message, 'bad'); } finally { syncing = false; S.live = localStorage.vivo !== 'no'; drawBar(); if (S.live) sendLive(); if (at != null) adopt(at).catch(() => {}); if (S.selected === 'amp') drawPanel(); }
 }
 /** Ya se sabe en qué posición está lo que suena: compara con lo guardado ahí y con tus cambios pendientes. */
 async function adopt(slot) {
-  waiting = false; const b = fromHex((await api('read', { slot })).patch), mine = S.drafts[slot]; delete S.drafts.n; S.slot = slot; S.saved = alike(S.mem, b) ? snapshot() : JSON.stringify(b);
+  waiting = false; const first = clean; clean = false; const b = fromHex((await api('read', { slot })).patch), mine = S.drafts[slot];
+  if (first && !mine && S.mem && !isDirty() && !alike(S.mem, b)) {       // cambios sin grabar hechos desde otro equipo
+    const name = patchName(), heard = snapshot(), all = Array.from({ length: 200 }, (_, i) => S.names[i]?.name), sure = all.every(x => x !== undefined) && all.filter(x => x.trimEnd() === name).length === 1;
+    const back = () => { stash(toHex(), name); replace(toHex(b), { slot, saved: true }); known = patchName(); toast(`${name} tenía cambios sin grabar. Volví a lo guardado en ${place(slot)}; hay copia en Respaldos.`); };
+    if (sure) return back();       // con nombres repetidos, o sin conocerlos todos, podría ser otro preset: se pregunta
+    S.slot = slot; S.saved = JSON.stringify(b); track('edit'); changed('place'); const d = dialog(`<h2>Hay cambios sin grabar</h2><p>En la pedalera suena <b>${esc(name)}</b> con cambios que no se guardaron, quizá desde otro equipo. Parece ser ${place(slot)}.</p><div class="list"><button class="main" id="revert">Volver a lo guardado en ${place(slot)}</button><button id="keep">Conservar los cambios</button></div>`);
+    $('#revert').onclick = () => { d.close(); if (S.slot === slot && snapshot() === heard) back(); }; $('#keep').onclick = () => d.close(); return;
+  } if (S.drafts.n && alike(fromHex(S.drafts.n.patch), S.mem)) delete S.drafts.n; S.slot = slot; S.saved = alike(S.mem, b) ? snapshot() : JSON.stringify(b);
   if (!mine || alike(fromHex(mine.patch), S.mem)) { if (!isDirty()) delete S.drafts[slot]; return changed('place'); }
   changed('place'); const d = dialog(`<h2>${place(slot)} tiene cambios tuyos sin guardar</h2><p>En la pedalera suena <b>${esc(patchName())}</b>, sin esos cambios.</p><div class="list"><button class="main" id="mine">Seguir con mis cambios</button><button id="theirs">Usar lo que suena y descartarlos</button></div>`);
   $('#mine').onclick = () => { d.close(); replace(mine.patch, { slot, base: toHex(b) }); }; $('#theirs').onclick = () => { delete S.drafts[slot]; track('edit'); changed('place'); d.close(); };
@@ -81,7 +98,7 @@ async function adopt(slot) {
 function follower(s, was) {
   if (!LOCAL || syncing || loading || sending || pending) return; if (!s.connected) { odd = 0; return; } if (!was.connected) return sync(known !== null);
   if (waiting && s.place != null && S.slot == null) return adopt(s.place).catch(() => {}); if (known === null || s.current === known || s.current === patchName()) { odd = 0; if (s.current === patchName()) known = s.current; return; }
-  if (++odd > 1) { odd = 0; sync(); }
+  if (++odd > 1) { odd = 0; clean = false; sync(); }
 }
 
 async function poll() {
@@ -139,7 +156,7 @@ const take = r => { waiting = false; replace(r.patch, { slot: null }); $('#dialo
 function choose(title, note, rows, pick) { const d = dialog(`<div class="dhead"><h2>${title}</h2><button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button></div>${note ? `<p class="note">${note}</p>` : ''}<div class="list">${rows.map((r, i) => `<button data-i="${i}">${esc(r)}</button>`).join('') || '<p>Aún no hay respaldos.</p>'}</div>`); d.querySelectorAll('[data-i]').forEach(b => b.onclick = () => pick(+b.dataset.i, b)); }
 const isProfile = async f => LOCAL && /\.json$/i.test(f.name) && (await f.text()).includes('tonelab-gt100-perfil');
 const openFile = f => attempt(async () => { if (await isProfile(f)) { $('#dialog').close(); return useProfile(f); } const { patches } = await api('import', f); if (patches.length === 1) return take(patches[0]); choose('Elige un preset', '', patches.map(p => p.name || '(sin nombre)'), i => take(patches[i])); });
-const backups = () => attempt(async () => { const { files } = await api('backups'); choose('Respaldos', 'Lo que había en cada posición antes de guardar encima.', files.map(f => f.replace(/\.syx$/, '')), (i, b) => attempt(async () => take(await api('backup', { file: files[i] })), b)); });
+const backups = () => attempt(async () => { const { files } = await api('backups'), old = LOCAL ? discarded() : []; choose('Respaldos', 'Lo que había en cada posición antes de guardar encima, y los cambios sin guardar que se descartaron.', [...old.map(x => x.file), ...files.map(f => f.replace(/\.syx$/, ''))], (i, b) => attempt(async () => take(i < old.length ? old[i] : await api('backup', { file: files[i - old.length] })), b)); });
 
 // ---- nombre y WRITE
 function rename() {
