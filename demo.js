@@ -7,7 +7,7 @@ export class Demo {
   constructor(T) { this.T = T; this.slots = {}; this.temp = this.make(0); }
   make(i) {
     const m = {}, blank = fromHex(this.T.blank); for (let p = 0; p < 17; p++) { const [a, b] = SPAN[p] || [0, 128]; for (let k = a; k < b; k++) m[p * 256 + k] = blank[p * 256 + k] ?? 0; }
-    const [name, type, on] = [['CLEAN TWIN', 9, 0x600], ['CRUNCH AC', 13, 0x30], ['PLEXI', 18, 0x560], ['SOLO 5150', 24, 0x30]][i % 4]; for (let k = 0; k < 16; k++) m[k] = name.charCodeAt(k) || 32; m[0x51] = type; m[on] = 1; return m;
+    const [name, type, on] = [['CLEAN TWIN', 9, 0x600], ['CRUNCH AC', 13, 0x30], ['PLEXI', 18, 0x560], ['SOLO 5150', 24, 0x30]][i % 4]; for (let k = 0; k < 16; k++) m[k] = name.charCodeAt(k) || 32; m[0x51] = type; m[on] = 1; m[0x52] = i % 100; m[0x53] = 40 + Math.floor(i / 100); return m;
   }
   mem([a, b]) { if (a === 0x60) return this.temp; const i = (a & 15) * 128 + b, k = a * 128 + b; return (a >> 4 === 1 || a >> 4 === 2) && i < 200 ? this.slots[k] ??= this.make(i) : null; }
   async send(m) {

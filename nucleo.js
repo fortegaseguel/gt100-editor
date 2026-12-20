@@ -2,7 +2,7 @@
 export const $ = s => document.querySelector(s);
 export const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const T = { params: [], by: {}, targets: [], targetPaths: [], zones: [], bands: [] };
-export const S = { mem: {}, name: '', slot: null, saved: '', past: [], future: [], selected: 'amp', status: {}, names: {}, live: false, estimate: null, view: null };
+export const S = { mem: {}, name: '', slot: null, saved: '', past: [], future: [], selected: 'amp', status: {}, names: {}, live: false, estimate: null, view: null, drafts: {}, screen: 'chain' };
 const listeners = []; export const onChange = f => listeners.push(f);
 export const changed = why => listeners.forEach(f => f(why));
 
@@ -48,9 +48,12 @@ function remember(tag) { const now = Date.now(); if (!tag || tag !== group || no
 export function edit(values, tag = null, why = 'edit') { remember(tag); for (const k in values) put(k, values[k]); changed(why); }
 export function setChain(order, why = 'chain') { remember(null); order.forEach((x, i) => S.mem[0x720 + i] = x); changed(why); }
 export function setName(text) { remember('name'); text = text.padEnd(16).slice(0, 16); for (let i = 0; i < 16; i++) { const c = text.charCodeAt(i); S.mem[i] = c >= 32 && c <= 125 ? c : 63; } changed('name'); }
-export function replace(pages, { slot = S.slot, saved = false, first = false } = {}) { if (!first) remember(null); S.mem = fromHex(pages); S.slot = slot; if (saved) S.saved = snap(); changed('load'); }
+export function replace(pages, { slot = S.slot, saved = false, base = null, first = false } = {}) { if (!first) remember(null); S.mem = fromHex(pages); S.slot = slot; if (saved) S.saved = snap(); else if (base) S.saved = JSON.stringify(fromHex(base)); changed('load'); }
 export function markSaved() { S.saved = snap(); changed('saved'); }
-function travel(from, to) { const x = from.pop(); if (!x) return; to.push({ mem: snap(), slot: S.slot, saved: S.saved }); S.mem = JSON.parse(x.mem); S.slot = x.slot; S.saved = x.saved; group = null; changed('load'); }
+function travel(from, to) { const x = from.pop(); if (!x) return; to.push({ mem: snap(), slot: S.slot, saved: S.saved }); S.mem = JSON.parse(x.mem); S.slot = x.slot; S.saved = x.saved; group = null; S.travel = true; changed('load'); S.travel = false; }
+/** Igual para el oído y para la pedalera: no mira los bytes sin documentar. */
+export const alike = (a, b) => T.params.every(p => a[p.a] === b[p.a] && (p.size === 1 || a[p.a + 1] === b[p.a + 1])) && Array.from({ length: 16 }, (_, i) => i).every(i => a[i] === b[i]) && Array.from({ length: 20 }, (_, i) => 0x720 + i).every(i => a[i] === b[i]);
+export const snapshot = snap;
 export const undo = () => travel(S.past, S.future), redo = () => travel(S.future, S.past);
 
 // ---- textos

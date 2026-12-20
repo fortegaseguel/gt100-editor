@@ -31,7 +31,8 @@ export class Bluetooth {
   onmessage = () => {}; onclose = () => {}; kind = 'Bluetooth'; packets = 0; notes = [];
   static available = () => !!navigator.bluetooth;
   /** `all`: muestra todo lo que haya cerca, por si el transmisor no se anuncia como MIDI. */
-  static async choose(all = false) { const t = new Bluetooth(); t.device = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERVICE] } : { filters: [{ services: [SERVICE] }] }); t.name = t.device.name || 'MIDI Bluetooth'; t.device.addEventListener('gattserverdisconnected', () => t.onclose()); return t; }
+  static async choose(all = false) { return Bluetooth.from(await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERVICE] } : { filters: [{ services: [SERVICE] }] })); }
+  static from(device) { const t = new Bluetooth(); t.device = device; t.name = t.device.name || 'MIDI Bluetooth'; t.device.addEventListener('gattserverdisconnected', () => t.onclose()); return t; }
   /** Si algo falla no corta la conexión: cortar a mitad de la vinculación la cancela. */
   async open() {
     const note = x => { this.notes.push(x); }, gatt = await limit(this.device.gatt.connect(), 20000, 'La conexión');

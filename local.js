@@ -5,7 +5,7 @@ import { Bluetooth, Ports } from './midi.js';
 import { setup, Profile, optionBytes, estimate, anchorOf, listen } from './calco.js';
 import { extract } from './nam.js';
 
-let pedal, link = null, error = '', scanning = false, found = null, live = null, busy = 0, demo = false, names = {}; const pages = {};
+let pedal, sounding = null, link = null, error = '', scanning = false, found = null, live = null, busy = 0, demo = false, names = {}; const pages = {};
 const keep = (k, v) => localStorage.setItem(k, JSON.stringify(v)), recall = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const nameOf = m => Array.from({ length: 16 }, (_, i) => String.fromCharCode(m[i] ?? 32)).join('').trimEnd(), answer = (mem, more = {}) => ({ patch: toHex(mem), name: nameOf(mem), ...more });
 const ampOf = m => { const t = T.by['PREAMP A: TYPE'].enum; return t[m[0x51]] ?? `código ${m[0x51]}`; };
@@ -33,14 +33,18 @@ async function join(l, rounds, say = () => {}) {
 Object.assign(join, { rest: 1200, first: 15000, next: 6000 });
 export const pace = x => Object.assign(join, x);
 function cancel() { const l = joining; if (!l) return; l.cancelled = true; joining = null; phase = ''; error = ''; pedal.detach(); l.close(); }
-export async function connect(made, say) {
-  const l = await made; l.cancelled = false; if (l instanceof Bluetooth) { last = l; l.notes = []; l.packets = 0; l.opened = false; } error = ''; const heard = pedal.heard;
-  if (!await join(l, 3, say)) {
-    const stopped = l.cancelled; pedal.detach(); l.close(); link = null;
+/** Al abrir: si este Chrome recuerda el transmisor, conecta solo. Si no, hay que tocar Conectar. */
+export async function auto() {
+  try { const name = recall('ultimo', null), ds = name ? await navigator.bluetooth?.getDevices?.() : null, d = ds?.find(x => x.name === name); if (d && !link && !joining) await connect(Bluetooth.from(d), undefined, 1); } catch { error = ''; }
+}
+export async function connect(made, say, rounds = 3) {
+  const l = await made; l.cancelled = false; link = null; if (l instanceof Bluetooth) { last = l; l.notes = []; l.packets = 0; l.opened = false; } error = ''; const heard = pedal.heard;
+  if (!await join(l, rounds, say)) {
+    const stopped = l.cancelled; if (joining || link) throw new Error('Conexión cancelada.'); pedal.detach(); l.close(); link = null;
     error = stopped ? '' : l instanceof Bluetooth && !l.opened ? `No se pudo completar la conexión con ${l.name}. Apágalo y enciéndelo, y prueba de nuevo.` : pedal.heard > heard ? `${l.name} recibe datos de la GT-100, pero no su respuesta completa. Acércate y prueba de nuevo.` : l.packets ? `${l.name} conectó y recibe MIDI, pero la GT-100 no contesta lo que le pregunto. Revisa el lado de MIDI IN y que MIDI IN SELECT esté en MIDI.` : `${l.name} conectó, pero la GT-100 no contesta.` + CHECK;
     throw Object.assign(new Error(error || 'Conexión cancelada.'), { detail: l instanceof Bluetooth && !stopped ? `paquetes ${l.packets}, SysEx ${pedal.heard - heard}${l.c ? ', canal ' + ['read', 'write', 'writeWithoutResponse', 'notify'].filter(k => l.c.properties[k]).join('/') : ''}${l.notes.length ? ', ' + [...new Set(l.notes)].join('; ') : ''}` : '' });
   }
-  link = l; toast('Conectado a ' + l.name + '.'); navigator.wakeLock?.request('screen').catch(() => {}); navigator.storage?.persist?.(); scan(); return l.name;
+  link = l; if (l instanceof Bluetooth) keep('ultimo', l.name); toast('Conectado a ' + l.name + '. Leyendo lo que suena...'); navigator.wakeLock?.request('screen').catch(() => {}); navigator.storage?.persist?.(); scan(); return l.name;
 }
 async function lost(l) {
   if (joining) return;       // ya se está conectando: no abrir otra conexión en paralelo
@@ -49,6 +53,7 @@ async function lost(l) {
   if (ok) { link = l; pedal.before = before; error = ''; toast('Conexión recuperada.'); } else if (!joining && !link) { pedal.detach(); l.close(); error = 'Se cortó la conexión. Pulsa Conectar.'; }
 }
 export function connectDialog() {
+  if (joining) cancel();
   if (link) { const d = dialog(`<h2>Conectado</h2><p>${esc(link.name)}</p><div class="form end"><button data-close>Cerrar</button><button id="off">Desconectar</button></div>`); $('#off').onclick = () => { pedal.detach(); link = null; demo = false; found = null; error = ''; d.close(); }; return; }
   const bt = Bluetooth.available(), d = dialog(`<h2>Conectar la pedalera</h2><ol class="steps"><li>Apaga el controlador MIDI y cierra QSuite, para que el transmisor quede libre.</li><li>Conéctalo desde aquí, no desde los ajustes del teléfono. Si Android pide vincularlo, acepta y espera.</li><li>Enciende la GT-100. El transmisor va en su MIDI IN y su MIDI OUT.</li><li>Quita el cable USB de la pedalera, o deja MIDI IN SELECT en MIDI.</li></ol>
     <div class="list"><button class="main" id="cagain" hidden></button><button class="main" id="cbt" ${bt ? '' : 'disabled'}>Buscar por Bluetooth</button>${bt ? '<button id="call">Ver todos los aparatos</button>' : '<p class="note">Este navegador no permite Bluetooth. Abre la app en Chrome.</p>'}${Ports.available() ? '<button id="cusb">Cable USB o puerto MIDI</button>' : ''}<button id="cdemo">Probar sin pedalera</button><button data-close>Cancelar</button></div><p id="cmsg" class="warn" role="status" hidden></p><p id="cdet" class="note" hidden></p>`);
@@ -60,10 +65,13 @@ export function connectDialog() {
 /** Nombres de tus 200 patches, de a poco, sin estorbar a lo demás. Los de fábrica ya vienen en la app. */
 async function scan() {
   if (scanning) return; scanning = true; const l = link;
-  try { for (let i = 0; i < 200 && link === l; i++) { while (busy) await new Promise(r => setTimeout(r, 60)); const g = await pedal.talk(() => pedal.page(base(i), 0)); pages[i] = g; names[i] = { name: nameOf(g), amp: ampOf(g) }; } const own = {}; for (let i = 0; i < 200; i++) if (names[i]) own[i] = names[i]; if (!demo) keep('nombres', own); } catch {}
+  try { const now = pedal.current.trimEnd(), order = Array.from({ length: 200 }, (_, i) => i).sort((a, b) => (names[b]?.name === now) - (names[a]?.name === now) || a - b); let n = 0;
+    for (const i of order) { if (link !== l) break; while (busy) await new Promise(r => setTimeout(r, 60)); const g = await pedal.talk(() => pedal.page(base(i), 0)); pages[i] = g; names[i] = { name: nameOf(g), amp: ampOf(g) };
+      if (sounding && names[i].name === nameOf(sounding)) found = await locate(sounding) ?? found; if (++n % 8 === 0) await listenIn(); } const own = {}; for (let i = 0; i < 200; i++) if (names[i]) own[i] = names[i]; if (!demo) keep('nombres', own); } catch {}
   scanning = false;
 }
-setInterval(async () => { if (!link || busy || scanning || document.hidden) return; const was = pedal.current; try { if (await pedal.poll() && was !== pedal.current) found = null; } catch {} }, 2500);
+async function listenIn() { const was = pedal.current; if (await pedal.poll() && was !== pedal.current) found = sounding = null; }
+setInterval(() => { if (link && !busy && !scanning && !document.hidden) listenIn().catch(() => {}); }, 2500);
 async function locate(mem) {
   const same = Object.keys(pages).map(Number).filter(i => names[i].name === nameOf(mem)); if (!same.length) return null; const differ = (g, p) => Object.keys(g).filter(k => mem[p * 256 + +k] !== g[k]).length, score = {}; for (const i of same) score[i] = differ(pages[i], 0);
   const tied = () => { const low = Math.min(...Object.values(score)); return Object.keys(score).map(Number).filter(i => score[i] === low); };
@@ -105,11 +113,16 @@ function look({ key, levels, dest, eq }) {
 }
 
 const A = {
-  async read({ slot = null }) { if (slot !== null) { const m = await pedal.read(base(slot)); return answer(m, { slot }); } const m = await pedal.read(); live = { ...m }; found = await locate(m); return answer(m, { slot: found }); },
+  async read({ slot = null, fresh = false }) { if (slot !== null) { const m = await pedal.read(base(slot)); return answer(m, { slot }); } const m = await pedal.read(); live = { ...m }; sounding = m; pedal.current = nameOf(m).padEnd(16); if (fresh) pedal.before = null; found = await locate(m); return answer(m, { slot: found }); },
   names: () => ({ names, done: !scanning }), blank: () => ({ patch: T.blank, name: 'NUEVO' }),
-  async test({ patch }) { const m = whole(fromHex(patch)), changed = await pedal.test(m); live = { ...m }; return { changed }; },
-  async undo() { const m = await pedal.undoTest(); live = null; return { name: nameOf(m) }; },
-  async tweak({ patch }) { const m = whole(fromHex(patch)); if (!live || !pedal.before) throw new Error('Carga primero el preset con Probar.'); const d = diff(m, live); if (d.length) { await pedal.tweak(m, d); live = { ...m }; } return { changed: d.length }; },
+  async test({ patch, slot = null }) { const m = whole(fromHex(patch)), changed = await pedal.test(m); live = { ...m }; found = slot; sounding = null; return { changed }; },
+  async undo() { const m = await pedal.undoTest(); live = { ...m }; sounding = m; found = await locate(m); return { name: nameOf(m) }; },
+/** En vivo: manda solo lo que cambió. Si cambió mucho, como al pasar de preset, manda las páginas completas. */
+  async tweak({ patch, slot = null }) {
+    const m = whole(fromHex(patch)); live ??= await pedal.read(); let d = pedal.differ(m, live); if (!d.length) return { changed: 0 };
+    pedal.before ??= { ...live }; if (d.length > 60) { const ps = new Set(d.map(k => k >> 8)); d = Object.keys(m).map(Number).filter(k => ps.has(k >> 8)); }
+    try { await pedal.tweak(m, d); } catch (e) { live = null; throw e; } if (nameOf(live) !== nameOf(m)) { found = slot; sounding = null; } live = { ...live, ...m }; pedal.current = nameOf(m).padEnd(16); return { changed: d.length };
+  },
   async write({ slot, patch, expected }) { const m = whole(fromHex(patch)); let file; try { await pedal.write(slot, m, expected, old => file = backup(slot, old)); } catch (e) { if (e.page) names[slot] = { name: nameOf(e.page), amp: ampOf(e.page) }; throw e; } names[slot] = { name: nameOf(m), amp: ampOf(m) }; pages[slot] = Object.fromEntries(Object.entries(m).filter(([k]) => k < 128)); return { place: place(slot), backup: file }; },
   backups: () => ({ files: recall(key(), []).map(x => x.file) }), backup({ file }) { const x = recall(key(), []).find(x => x.file === file); if (!x) throw new Error('Ese respaldo no existe.'); return answer(whole(fromHex(x.patch))); },
   async export({ patch, format }) { const m = whole(fromHex(patch)); return new Response(format === 'tsl' ? toTsl(m) : toBytes(m)); },

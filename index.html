@@ -6,6 +6,7 @@
 </head>
 <body>
 <aside id="side" aria-label="Presets"></aside>
+<nav id="top"><button id="toChain" class="withicon"><span id="backicon"></span>Cadena</button><span id="topname"></span></nav>
 <header>
   <div class="deck" role="group" aria-label="Preset">
     <button id="prev" class="icon" aria-label="Preset anterior" title="Preset anterior"></button>
@@ -20,13 +21,16 @@
   <div class="go">
     <button id="link" hidden>Conectar</button>
     <label class="switch" id="livebox" hidden><input type="checkbox" id="live"><span class="track"></span>En vivo</label>
+    <button id="pending" hidden></button>
     <button id="back" hidden>Volver a lo que sonaba</button>
     <button id="test">Probar</button><button id="write" class="main">WRITE</button>
   </div>
 </header>
 <p id="status" role="status"></p>
 <section id="chain" aria-label="Cadena de efectos"></section>
+<section id="list" aria-label="Bloques en orden"></section>
 <main id="panel"></main>
+<footer id="foot"></footer>
 <dialog id="dialog"></dialog><div id="pop" hidden></div><div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>
 </body>

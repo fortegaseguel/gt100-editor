@@ -42,6 +42,14 @@ export function drawChain() {
   el.querySelector('.scroll').scrollLeft = left;
   if ($('#join')) $('#join').onclick = () => setChain(united(chain()));
 }
+/** En el teléfono, los mismos bloques como lista: se ven completos y se encienden sin entrar. */
+export function drawList() {
+  const ids = []; for (const id of chain()) { if (id === A || id === B) { if (!ids.includes('amp')) ids.push('amp'); } else if (BLOCKS[id] && id < DIV) ids.push(id); }
+  $('#list').innerHTML = `<h3>Bloques en orden</h3>` + ids.map(id => {
+    const x = id === 'amp' ? { label: 'Ampli', icon: 'amp', kind: 'amp', on: null, sub: [...usedSides()].map(c => `${c}: ${word(`PREAMP ${c}: TYPE`)}`).join(' + ') } : info(id);
+    return `<div class="row"><button class="tile k-${x.kind} ${x.on === false ? 'off' : ''}" data-open="${id}"><span class="pic">${icon(x.icon, 26)}</span><span><b>${esc(x.label)}</b><small>${esc(x.sub) || '&nbsp;'}</small></span>${icon('right', 16)}</button>${x.on === null ? '' : `<button class="onoff" role="switch" aria-checked="${x.on}" data-flip="${id}" aria-label="Encender o apagar ${esc(x.label)}">${x.on ? 'ON' : 'OFF'}</button>`}</div>`;
+  }).join('');
+}
 export function united(order) {
   for (const [pre, start, end] of [[A, DIV, MID], [B, MID, MIX]]) if (!(order.indexOf(start) < order.indexOf(pre) && order.indexOf(pre) < order.indexOf(end))) { order = order.filter(x => x !== pre); order.splice(order.indexOf(start) + 1, 0, pre); }
   return order;
