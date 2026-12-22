@@ -1,5 +1,8 @@
 # Editor GT-100
 
+https://github.com/user-attachments/assets/31165b30-02ff-43e2-9200-3d5415e66657
+
+
 Editor para la **BOSS GT-100** que funciona en el teléfono, por **Bluetooth MIDI** y sin cables al computador. Una vez instalado, funciona sin internet.
 
 👉 **Abrir en Chrome para Android:** https://fortegaseguel.github.io/gt100-editor/
