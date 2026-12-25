@@ -39,16 +39,17 @@ export function estimateHtml() {
   if (!S.view) return ''; const e = S.estimate;
   return `<div class="estimate" id="estimate"><div class="score"><strong>${e ? Math.round(e.match) + ' %' : '–'}</strong><span>${e ? `de match con <b>${esc(S.view.name)}</b><br><small>${e.anchored ? 'calculado desde tu medición' : 'estimado'}</small>` : `Con estos ajustes no puedo estimar el match con <b>${esc(S.view.name)}</b>.`}</span></div>${e ? zoneBars(e.zones) : ''}</div>`;
 }
-// ---- volumen general: mueve el LEVEL de los canales en uso sin cambiar su proporción
-let blend = null;       // proporción de partida: el redondeo o pasar por 0 no la va cambiando
-const levels = () => Object.fromEntries([...usedSides()].map(c => [c, get(PRE(c)('LEVEL'))])), scaled = (b, v) => { const top = Math.max(...Object.values(b)); return Object.fromEntries(Object.entries(b).map(([c, x]) => [c, top ? Math.round(x * v / top) : v])); };
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), master = () => Math.max(...Object.values(levels())), masterText = () => Object.entries(levels()).map(([c, v]) => `${c} ${v}`).join(' · ');
-function setMaster(v) {
-  const now = levels(); if (!blend || !same(scaled(blend, master()), now)) blend = now; const next = scaled(blend, v); edit(Object.fromEntries(Object.entries(next).map(([c, x]) => [PRE(c)('LEVEL'), x])), 'ampvol', 'knob'); showMaster();
-  for (const c in next) { const el = $(`#panel .dial[data-p="${PRE(c)('LEVEL')}"]`); if (el) refreshDial(el); }
+// ---- volumen y gain generales: mueven el LEVEL o el GAIN de los canales en uso sin cambiar su proporción
+const ID = { LEVEL: 'ampvol', GAIN: 'ampgain' }, blends = {};       // proporción de partida: el redondeo o pasar por 0 no la va cambiando
+const vals = k => Object.fromEntries([...usedSides()].map(c => [c, get(PRE(c)(k))])), scaled = (b, v) => { const top = Math.max(...Object.values(b)); return Object.fromEntries(Object.entries(b).map(([c, x]) => [c, top ? Math.round(x * v / top) : v])); };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), top = k => Math.max(...Object.values(vals(k))), jointText = k => Object.entries(vals(k)).map(([c, v]) => `${c} ${v}`).join(' · ');
+function setJoint(k, v) {
+  const now = vals(k); if (!blends[k] || !same(scaled(blends[k], top(k)), now)) blends[k] = now; const next = scaled(blends[k], v); edit(Object.fromEntries(Object.entries(next).map(([c, x]) => [PRE(c)(k), x])), ID[k], 'knob'); showJoint(k);
+  for (const c in next) { const el = $(`#panel .dial[data-p="${PRE(c)(k)}"]`); if (el) refreshDial(el); }
 }
-function showMaster() { const x = $('#ampvol'); if (!x) return; x.value = master(); $('#ampvolv').textContent = masterText(); }
-const masterBox = () => `<section class="volume" aria-label="Volumen general del ampli"><label><span><b>Volumen del ampli</b></span><input type="range" id="ampvol" min="0" max="100" step="1" value="${master()}"><output id="ampvolv">${masterText()}</output></label><p class="note">${usedSides() === 'AB' ? 'Mueve A y B juntos y mantiene su proporción.' : `Es el LEVEL del canal ${usedSides()}.`} No cambia la saturación.</p><div class="form"><button id="bypass" aria-pressed="${!!S.hear}" ${S.live && S.status.connected ? '' : 'disabled'}>${S.hear ? '♪ Suena bypass: volver al preset' : 'Oír bypass'}</button></div><p class="note">${S.live && S.status.connected ? 'Bypass apaga todos los efectos y el ampli, para comparar con la guitarra directa. Tu preset no cambia.' : 'Para oír el bypass, conecta la pedalera y enciende En vivo.'}</p>${ampOn() ? '' : `<p class="note">${usedSides() === 'AB' ? 'A y B están apagados' : 'El ampli está apagado'}: la guitarra pasa directo a los demás efectos.</p>`}</section>`;
+function showJoint(k) { const x = $('#' + ID[k]); if (!x || document.activeElement === x) return; x.value = top(k); $(`#${ID[k]}v`).textContent = jointText(k); }
+const joint = (k, name, hi) => `<label><span><b>${name}</b></span><input type="range" id="${ID[k]}" min="0" max="${hi}" step="1" value="${top(k)}"><output id="${ID[k]}v">${jointText(k)}</output></label>`;
+const masterBox = () => `<section class="volume joint" aria-label="Volumen y gain generales del ampli">${joint('LEVEL', 'Volumen del ampli', 100)}${joint('GAIN', 'Gain del ampli', T.by['PREAMP A: GAIN'].hi)}<p class="note">${usedSides() === 'AB' ? 'Cada uno mueve A y B juntos y mantiene su proporción.' : `Son el LEVEL y el GAIN del canal ${usedSides()}.`} El volumen no cambia la saturación; el gain sí.</p><div class="form"><button id="bypass" aria-pressed="${!!S.hear}" ${S.live && S.status.connected ? '' : 'disabled'}>${S.hear ? '♪ Suena bypass: volver al preset' : 'Oír bypass'}</button></div><p class="note">${S.live && S.status.connected ? 'Bypass apaga todos los efectos y el ampli, para comparar con la guitarra directa. Tu preset no cambia.' : 'Para oír el bypass, conecta la pedalera y enciende En vivo.'}</p>${ampOn() ? '' : `<p class="note">${usedSides() === 'AB' ? 'A y B están apagados' : 'El ampli está apagado'}: la guitarra pasa directo a los demás efectos.</p>`}</section>`;
 function manual() {
   const used = usedSides(), mode = used === 'AB' ? 'AB' : used;
   return `${estimateHtml()}<div class="mode"><div class="seg" role="radiogroup" aria-label="Canales en uso">${[['A', 'Solo A'], ['B', 'Solo B'], ['AB', 'A + B']].map(([k, t]) => `<button role="radio" aria-checked="${k === mode}" data-side="${k}">${t}</button>`).join('')}</div>
@@ -78,25 +79,22 @@ const guide = v => `<details data-more="Criterio"><summary>¿Cuánto match es su
 const listenBar = () => `${!S.status.connected ? '<p class="note">Conecta la pedalera para oírlas al tocarlas.</p>' : !S.live ? '<p class="note">Enciende En vivo para oírlas al tocarlas.</p>' : base === null ? '<p class="note">Toca una opción para ponerla en el preset y oírla en la pedalera. No se guarda hasta que pulses WRITE.</p>' : ''}${base !== null ? '<div class="form"><button id="mine2">Volver a como estaba</button></div>' : S.slot != null && S.saved && isDirty() ? '<div class="form"><button id="saved">Volver al preset guardado</button></div>' : ''}`;
 /** Con match casi igual decide lo práctico, no el número. */
 const tie = two => { const [a, b] = two; if (!b || a.blend === b.blend || Math.abs(a.match - b.match) >= 3) return ''; const n = a.blend ? 2 : 1; return `<p class="tip"><b>Casi empatadas: parte por la opción ${n}, de un solo ampli.</b> Es más predecible y deja libre el otro canal. Quédate con A + B si al tocar te gusta más su ataque o su cuerpo.</p>`; };
-// ---- volumen de la opción, en dB sobre PATCH LEVEL 100. Hasta +6 lo da PATCH LEVEL; lo que falte, el LEVEL del EQ.
+// ---- volumen de la opción, en dB sobre PATCH LEVEL 100 (el nivel de Oír bypass). El LEVEL del ampli queda en 50 como máximo:
+// así los niveles se mantienen bajos, cerca del bypass. Hasta +6 lo da PATCH LEVEL; lo que falte, el LEVEL del EQ.
+const AMP_MAX = 50;
 const FLAT = { 'EQ: LOW CUT': 0, 'EQ: LOW GAIN': 20, 'EQ: LOW-MID GAIN': 20, 'EQ: HIGH-MID GAIN': 20, 'EQ: HIGH GAIN': 20, 'EQ: HIGH CUT': 14 }, db = x => 20 * Math.log10(Math.max(x, 1) / 50), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const volumes = () => { try { return JSON.parse(localStorage.volumenes || '{}'); } catch { return {}; } }, volumeKey = o => Object.values(o.settings).join('|'), eqOf = o => !!o.settings['EQ (dB)'];
 /** ¿El EQ va después de los amplis? Si va antes, su LEVEL cambia la saturación y no sirve como volumen. */
 const eqLast = m => { const at = x => { for (let i = 0; i < 20; i++) if (m[0x720 + i] === x) return i; }; return at(4) > Math.max(at(2), at(3)); };
-/** Volumen que ya traía el preset: PATCH LEVEL, LEVEL del EQ y LEVEL del canal que sonaba frente al que la opción copia. */
-function broughtBy(m, own) {
-  const g = k => m[T.by[k].a], used = g('DIVIDER: MODE') ? Math.max(db(g('PREAMP A: LEVEL')), db(g('PREAMP B: LEVEL'))) : db(g(`PREAMP ${g('DIVIDER: CH SELECT') ? 'B' : 'A'}: LEVEL`));
-  return Math.round(db(g('PATCH LEVEL')) + (g('EQ: ON/OFF') && eqLast(m) ? g('EQ: LEVEL') - 20 : 0) + used - db(own));
-}
 // `own`: LEVEL con que la opción llega a sus amplis. `sides`: canales que usa.
 /** Amplis que aún no igualas parten con la corrección promedio de los que ya igualaste. */
 const usual = all => { const v = Object.entries(all).filter(([k]) => k[0] === '+').map(x => x[1]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
 let volume = 0, volume0 = 0, own = 50, sides = 'A';
-const most = () => 6 + Math.max(0, db(100) - db(own)) + (eqLast(S.mem) ? 20 : 0), fit = v => clamp(Math.round(v), -20, Math.floor(most()));
-/** Primero PATCH LEVEL, después LEVEL del ampli y, solo si falta, LEVEL del EQ. */
+const most = () => 6 + (eqLast(S.mem) ? 20 : 0), fit = v => clamp(Math.round(v), -20, Math.floor(most()));
+/** Primero PATCH LEVEL y, solo si falta, LEVEL del EQ. El ampli no pasa de AMP_MAX. */
 function volumeBytes(v, eq) {
-  const patch = Math.min(v, 6), pre = clamp(v - 6, 0, Math.max(0, db(100) - db(own))), extra = clamp(Math.round(v - 6 - pre), 0, 20), r = { 'PATCH LEVEL': clamp(Math.round(50 * 10 ** (patch / 20)), 1, 100), 'EQ: LEVEL': 20 + extra, 'EQ: ON/OFF': +(eq || extra > 0), ...(eq ? {} : FLAT) };
-  for (const c of sides) r[`PREAMP ${c}: LEVEL`] = clamp(Math.round(own * 10 ** (pre / 20)), 0, 100); return r;
+  const patch = Math.min(v, 6), extra = clamp(Math.round(v - 6), 0, 20), r = { 'PATCH LEVEL': clamp(Math.round(50 * 10 ** (patch / 20)), 1, 100), 'EQ: LEVEL': 20 + extra, 'EQ: ON/OFF': +(eq || extra > 0), ...(eq ? {} : FLAT) };
+  for (const c of sides) r[`PREAMP ${c}: LEVEL`] = clamp(own, 0, AMP_MAX); return r;
 }
 /** Deja el preset con ese volumen y lo recuerda: para estos ajustes exactos y, de referencia, para los mismos amplis. */
 function setVolume(v) {
@@ -133,7 +131,7 @@ let turn = 0, base = null, sent = false;
 async function choose(i) {
   if (running() || ear) return; const mine = ++turn, was = base ?? toHex(), o = S.view.options[i], r = await api('apply', { patch: was, index: i, slot: slotPick }); if (mine !== turn) return;
   const m = fromHex(r.patch); if (!o.blend) m[T.by[`PREAMP ${slotPick === 'B' ? 'A' : 'B'}: ON/OFF`].a] = 0;       // el canal que no se usa queda apagado, también a la vista
-  sides = o.blend ? 'AB' : slotPick === 'B' ? 'B' : 'A'; own = m[T.by[`PREAMP ${sides[0]}: LEVEL`].a] || 50; volume0 = fit(broughtBy(S.slot != null && S.saved ? JSON.parse(S.saved) : fromHex(was), own)); const known = volumes(); volume = fit(known[volumeKey(o)] ?? volume0 + (known['+' + o.name] ?? usual(known))); result = ''; const vs = volumeBytes(volume, eqOf(o)); for (const k in vs) m[T.by[k].a] = vs[k]; realign(m);
+  sides = o.blend ? 'AB' : slotPick === 'B' ? 'B' : 'A'; own = m[T.by[`PREAMP ${sides[0]}: LEVEL`].a] || 50; volume0 = 0; const known = volumes(); volume = fit(known[volumeKey(o)] ?? volume0 + (known['+' + o.name] ?? usual(known))); result = ''; const vs = volumeBytes(volume, eqOf(o)); for (const k in vs) m[T.by[k].a] = vs[k]; realign(m);
   put(toHex(m), i); base = was; remember(); S.estimate = r.estimate; changed('panel');
 }
 function put(patch, i) { heard = i; S.hear = null; sent = false; S.own = true; try { replace(patch); } finally { S.own = false; } }
@@ -203,10 +201,10 @@ export function watchAmp() {
     if (b.id === 'stopjob') attempt(() => api('stop'), b);
     if (b.id === 'use') attempt(async () => { if (heard !== picked) await choose(picked); tab = 'manual'; changed('panel'); toast(S.live ? 'Opción puesta. Ya suena en la pedalera.' : 'Opción puesta en el preset. Pulsa Probar para oírla.'); document.dispatchEvent(new Event('usada')); }, b);
   });
-  onChange(why => { if (why === 'knob' && document.activeElement?.id !== 'ampvol') showMaster(); });
+  onChange(why => { if (why === 'knob') { showJoint('LEVEL'); showJoint('GAIN'); } });
   p.addEventListener('input', e => {
     const x = e.target; if (x.id === 'balance') { edit({ 'MIXER: CH.A/B BALANCE': +x.value }, 'bal', 'knob'); x.previousElementSibling.textContent = `A ${100 - x.value} %`; x.nextElementSibling.textContent = `B ${x.value} %`; }
-    if (x.id === 'ampvol') { unhear(); setMaster(+x.value); }
+    if (x.id === 'ampvol') { unhear(); setJoint('LEVEL', +x.value); } if (x.id === 'ampgain') { unhear(); setJoint('GAIN', +x.value); }
     if (x.id === 'vol') {
       x.nextElementSibling.textContent = sign(+x.value); unhear();
       setVolume(volume0 + +x.value);

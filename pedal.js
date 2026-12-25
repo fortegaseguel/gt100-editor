@@ -92,9 +92,11 @@ export class Pedal {
   undoTest() { return this.talk(async () => { if (!this.before) throw new Error('No hay nada que devolver: no has cargado pruebas.'); const old = this.before; await this._test(old); this.before = null; return old; }); }
   tweak(mem, keys) { return this.talk(async () => { const all = new Set(keys); if (keys.some(k => k >= 0x720 && k < 0x734)) for (let i = 0; i < 20; i++) all.add(0x720 + i); for (const p of this.layout.params) if (p.size === 2 && (all.has(p.a) || all.has(p.a + 1))) { all.add(p.a); all.add(p.a + 1); } const part = {}; for (const k of all) part[k] = mem[k]; await this._send(part, TEMP);
     if (this.trusted && keys.length <= 8) return;       // mover una perilla no; el primer cambio de cada conexión y los de varios parámetros se comprueban leyendo
-    const pages = [...new Set([...all].map(k => k >> 8))], left = async () => { await wait(150); const now = {}; for (const p of pages) { const g = await this.page(TEMP, p); for (const k in g) now[p * 256 + +k] = g[k]; } return Object.keys(part).map(Number).filter(k => now[k] !== part[k] && (k in now || this.layout.known.has(k))); };
+    // Si mientras tanto cambiaron de preset en la pedalera, lo que falta ya no es de este preset: no se reenvía (antes caía en el preset nuevo).
+    const was = this.current, pages = [...new Set([...all].map(k => k >> 8))]; let moved = false;
+    const left = async () => { await wait(150); const now = {}; for (const p of pages) { const g = await this.page(TEMP, p); for (const k in g) now[p * 256 + +k] = g[k]; } const head = pages.includes(0) ? now : await this.ask([...TEMP, 0, 0], 16), name = head && nameOf(head); if (name && name !== nameOf(mem) && name !== was) { moved = true; this.current = name; return []; } return Object.keys(part).map(Number).filter(k => now[k] !== part[k] && (k in now || this.layout.known.has(k))); };
     let n = (await left()).length; for (const slow of [60, 150]) if (n) { this.size = 32; await this._send(part, TEMP, slow); n = (await left()).length; }       // más cortos y más espaciados
-    if (n) throw new Error(`La GT-100 no aplicó ${n} de los cambios. Acerca el teléfono o revisa el cable entre el transmisor y su MIDI IN.`); this.trusted = true; }); }
+    if (moved) return; if (n) throw new Error(`La GT-100 no aplicó ${n} de los cambios. Acerca el teléfono o revisa el cable entre el transmisor y su MIDI IN.`); this.trusted = true; }); }
   write(slot, mem, expected, backup) {
     return this.talk(async () => {
       if (!(slot >= 0 && slot < 200)) throw new Error('Las posiciones P son de fábrica y no se pueden modificar. Elige una U.'); if (this.layout.missing(mem)) throw new Error('El preset está incompleto.'); checkChain(mem);
