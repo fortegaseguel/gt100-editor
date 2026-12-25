@@ -189,9 +189,9 @@ export function search(an, levels, dest, useEq, calibration, progress = () => {}
 // ---- de una opción a los bytes del preset: {página*256 + dirección: valor}
 function preamp(s, level) { const v = [1, D.amps.findIndex(a => a.name === s.type), s.gain, 10, s.bass, s.middle, s.treble, s.presence, level, 0, ['LOW', 'MIDDLE', 'HIGH'].indexOf(s.sw), 0, null, ['OFF', 'ORIGINAL', ...speakers()].indexOf(s.sp), D.mics.indexOf(s.mic), +s.on, s.cm, 100, 0]; if (v[1] >= 25) v[1]++; return v; }      // 25 es CUSTOM
 export function optionBytes({ s, eq }, slot, level) {
-  const out = { 0x642: 0, 0x644: 0, 0x646: 0, 0x648: 0, 0x711: 20, 0x714: 20, 0x715: 20 }, put = (x, c) => preamp(x, level).forEach((v, i) => { if (v !== null) out[(c === 'B' ? 0x100 : 0x50) + i] = v; });
+  const out = { 0x642: 0, 0x644: 0, 0x646: 0, 0x648: 0 }, put = (x, c) => preamp(x, level).forEach((v, i) => { if (v !== null) out[(c === 'B' ? 0x100 : 0x50) + i] = v; });
   if (s.other) { put(s, 'A'); put(s.other, 'B'); Object.assign(out, { 0x640: 1, 0x650: 0, 0x651: s.balance, 0x652: 0 }); } else { put(s, slot); out[0x640] = 0; out[0x641] = +(slot === 'B'); }
-  if (eq) [1, 0, eq.low + 20, D.midFreq.indexOf(eq.lm_f), D.midQ.indexOf(eq.lm_q), eq.lm_g + 20, D.midFreq.indexOf(eq.hm_f), D.midQ.indexOf(eq.hm_q), eq.hm_g + 20, eq.high + 20, 14, 20].forEach((v, i) => out[0x130 + i] = v); else out[0x130] = 0; return out;
+  if (eq) [1, 0, eq.low + 20, D.midFreq.indexOf(eq.lm_f), D.midQ.indexOf(eq.lm_q), eq.lm_g + 20, D.midFreq.indexOf(eq.hm_f), D.midQ.indexOf(eq.hm_q), eq.hm_g + 20, eq.high + 20, 14, 20].forEach((v, i) => out[0x130 + i] = v); return out;       // sin corrección de EQ, el bloque EQ queda como lo tengas
 }
 
 // ---- match de lo que hay puesto a mano

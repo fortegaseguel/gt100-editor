@@ -79,27 +79,18 @@ const guide = v => `<details data-more="Criterio"><summary>¿Cuánto match es su
 const listenBar = () => `${!S.status.connected ? '<p class="note">Conecta la pedalera para oírlas al tocarlas.</p>' : !S.live ? '<p class="note">Enciende En vivo para oírlas al tocarlas.</p>' : base === null ? '<p class="note">Toca una opción para ponerla en el preset y oírla en la pedalera. No se guarda hasta que pulses WRITE.</p>' : ''}${base !== null ? '<div class="form"><button id="mine2">Volver a como estaba</button></div>' : S.slot != null && S.saved && isDirty() ? '<div class="form"><button id="saved">Volver al preset guardado</button></div>' : ''}`;
 /** Con match casi igual decide lo práctico, no el número. */
 const tie = two => { const [a, b] = two; if (!b || a.blend === b.blend || Math.abs(a.match - b.match) >= 3) return ''; const n = a.blend ? 2 : 1; return `<p class="tip"><b>Casi empatadas: parte por la opción ${n}, de un solo ampli.</b> Es más predecible y deja libre el otro canal. Quédate con A + B si al tocar te gusta más su ataque o su cuerpo.</p>`; };
-// ---- volumen de la opción, en dB sobre PATCH LEVEL 100 (el nivel de Oír bypass). El LEVEL del ampli queda en 50 como máximo:
-// así los niveles se mantienen bajos, cerca del bypass. Hasta +6 lo da PATCH LEVEL; lo que falte, el LEVEL del EQ.
-const AMP_MAX = 50;
-const FLAT = { 'EQ: LOW CUT': 0, 'EQ: LOW GAIN': 20, 'EQ: LOW-MID GAIN': 20, 'EQ: HIGH-MID GAIN': 20, 'EQ: HIGH GAIN': 20, 'EQ: HIGH CUT': 14 }, db = x => 20 * Math.log10(Math.max(x, 1) / 50), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const volumes = () => { try { return JSON.parse(localStorage.volumenes || '{}'); } catch { return {}; } }, volumeKey = o => Object.values(o.settings).join('|'), eqOf = o => !!o.settings['EQ (dB)'];
-/** ¿El EQ va después de los amplis? Si va antes, su LEVEL cambia la saturación y no sirve como volumen. */
-const eqLast = m => { const at = x => { for (let i = 0; i < 20; i++) if (m[0x720 + i] === x) return i; }; return at(4) > Math.max(at(2), at(3)); };
+// ---- volumen de la opción, en dB sobre LEVEL 50 del ampli. Solo cambia el bloque Ampli: PATCH LEVEL, EQ y lo demás quedan como los tengas.
+const db = x => 20 * Math.log10(Math.max(x, 1) / 50), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const volumeKey = o => Object.values(o.settings).join('|');
 // `own`: LEVEL con que la opción llega a sus amplis. `sides`: canales que usa.
-/** Amplis que aún no igualas parten con la corrección promedio de los que ya igualaste. */
-const usual = all => { const v = Object.entries(all).filter(([k]) => k[0] === '+').map(x => x[1]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
 let volume = 0, volume0 = 0, own = 50, sides = 'A';
-const most = () => 6 + (eqLast(S.mem) ? 20 : 0), fit = v => clamp(Math.round(v), -20, Math.floor(most()));
-/** Primero PATCH LEVEL y, solo si falta, LEVEL del EQ. El ampli no pasa de AMP_MAX. */
-function volumeBytes(v, eq) {
-  const patch = Math.min(v, 6), extra = clamp(Math.round(v - 6), 0, 20), r = { 'PATCH LEVEL': clamp(Math.round(50 * 10 ** (patch / 20)), 1, 100), 'EQ: LEVEL': 20 + extra, 'EQ: ON/OFF': +(eq || extra > 0), ...(eq ? {} : FLAT) };
-  for (const c of sides) r[`PREAMP ${c}: LEVEL`] = clamp(own, 0, AMP_MAX); return r;
-}
+const most = () => db(100), fit = v => clamp(Math.round(v), -20, Math.floor(most()));
+/** El volumen de la opción es el LEVEL de los canales que usa: 0 dB es LEVEL 50. */
+function volumeBytes(v) { const r = {}; for (const c of sides) r[`PREAMP ${c}: LEVEL`] = clamp(Math.round(50 * 10 ** (v / 20)), 0, 100); return r; }
 /** Deja el preset con ese volumen y lo recuerda: para estos ajustes exactos y, de referencia, para los mismos amplis. */
 function setVolume(v) {
-  const o = S.view.options[picked]; volume = fit(v); S.own = true; try { edit(volumeBytes(volume, eqOf(o)), 'volumen', 'knob'); } finally { S.own = false; }
-  const all = volumes(); for (const [k, x] of [['+' + o.name, volume - volume0], [volumeKey(o), volume]]) { delete all[k]; all[k] = x; } localStorage.volumenes = JSON.stringify(Object.fromEntries(Object.entries(all).slice(-300))); remember();
+  const o = S.view.options[picked]; volume = fit(v); S.own = true; try { edit(volumeBytes(volume), 'volumen', 'knob'); } finally { S.own = false; }
+  remember();
 }
 
 // ---- igualar con bypass: el micrófono oye los dos, alternados, mientras tocas
@@ -120,7 +111,7 @@ async function match() {
 }
 let result = '';
 const sign = v => `${v > 0 ? '+' : ''}${v} dB`;
-const volumeBox = o => heard !== picked ? '' : `<section class="volume" aria-label="Volumen de esta opción">${ear ? `<div class="ear" role="status"><b id="earbig">${ear.big}</b><p id="eartext">${ear.text}</p><progress id="earmeter" max="75" aria-label="Lo que oye el micrófono"></progress><button id="earstop">Detener</button></div>` : `<label><span><b>Volumen de esta opción</b></span><input type="range" min="${Math.max(-20, -20 - volume0)}" max="${Math.floor(most()) - volume0}" step="1" value="${volume - volume0}" id="vol"><output>${sign(volume - volume0)}</output></label><div class="form"><button id="bypass" aria-pressed="${!!S.hear}" ${S.live && S.status.connected ? '' : 'disabled'}>${S.hear ? '♪ Suena bypass: volver a la opción' : 'Oír bypass'}</button></div><p class="note">Alterna con bypass y mueve el volumen hasta que suenen igual de fuerte. La app lo recuerda.</p>${result ? `<p class="tip">${esc(result)}</p>` : ''}${LOCAL && available() ? `<details data-more="Oido"><summary>Que lo iguale el micrófono</summary><p class="note">Toca unos 30 segundos con el teléfono quieto frente al parlante. La app alterna bypass y la opción, y corrige la <b>diferencia</b> entre los dos. Esa diferencia sale de la pedalera, así que el ajuste vale igual a cualquier volumen. No graba nada.</p><div class="form"><button id="level" ${S.live && S.status.connected && sent ? '' : 'disabled'}>Igualar con bypass</button></div></details>` : ''}`}</section>`;
+const volumeBox = o => heard !== picked ? '' : `<section class="volume" aria-label="Volumen de esta opción">${ear ? `<div class="ear" role="status"><b id="earbig">${ear.big}</b><p id="eartext">${ear.text}</p><progress id="earmeter" max="75" aria-label="Lo que oye el micrófono"></progress><button id="earstop">Detener</button></div>` : `<label><span><b>Volumen de esta opción</b></span><input type="range" min="${Math.max(-20, -20 - volume0)}" max="${Math.floor(most()) - volume0}" step="1" value="${volume - volume0}" id="vol"><output>${sign(volume - volume0)}</output></label><div class="form"><button id="bypass" aria-pressed="${!!S.hear}" ${S.live && S.status.connected ? '' : 'disabled'}>${S.hear ? '♪ Suena bypass: volver a la opción' : 'Oír bypass'}</button></div><p class="note">Alterna con bypass y mueve el volumen hasta que suenen igual de fuerte. Mueve el LEVEL del ampli; el Patch Level y los demás bloques no cambian.</p>${result ? `<p class="tip">${esc(result)}</p>` : ''}${LOCAL && available() ? `<details data-more="Oido"><summary>Que lo iguale el micrófono</summary><p class="note">Toca unos 30 segundos con el teléfono quieto frente al parlante. La app alterna bypass y la opción, y corrige la <b>diferencia</b> entre los dos. Esa diferencia sale de la pedalera, así que el ajuste vale igual a cualquier volumen. No graba nada.</p><div class="form"><button id="level" ${S.live && S.status.connected && sent ? '' : 'disabled'}>Igualar con bypass</button></div></details>` : ''}`}</section>`;
 /** Todo apagado y PATCH LEVEL 100, solo para comparar: el preset que editas no cambia. */
 function bypassed() {
   const m = { ...S.mem }, set = (k, v) => { if (T.by[k]) m[T.by[k].a] = v; }; for (const k of ['COMP', 'OD/DS', 'PREAMP A', 'PREAMP B', 'EQ', 'FX1', 'FX2', 'DELAY', 'CHORUS', 'REVERB', 'PEDAL FX', 'ACCEL FX', 'SEND/RETURN', 'NS1', 'NS2']) set(k + ': ON/OFF', 0);
@@ -131,7 +122,7 @@ let turn = 0, base = null, sent = false;
 async function choose(i) {
   if (running() || ear) return; const mine = ++turn, was = base ?? toHex(), o = S.view.options[i], r = await api('apply', { patch: was, index: i, slot: slotPick }); if (mine !== turn) return;
   const m = fromHex(r.patch); if (!o.blend) m[T.by[`PREAMP ${slotPick === 'B' ? 'A' : 'B'}: ON/OFF`].a] = 0;       // el canal que no se usa queda apagado, también a la vista
-  sides = o.blend ? 'AB' : slotPick === 'B' ? 'B' : 'A'; own = m[T.by[`PREAMP ${sides[0]}: LEVEL`].a] || 50; volume0 = 0; const known = volumes(); volume = fit(known[volumeKey(o)] ?? volume0 + (known['+' + o.name] ?? usual(known))); result = ''; const vs = volumeBytes(volume, eqOf(o)); for (const k in vs) m[T.by[k].a] = vs[k]; realign(m);
+  sides = o.blend ? 'AB' : slotPick === 'B' ? 'B' : 'A'; own = 50; volume0 = 0; volume = 0; result = ''; const vs = volumeBytes(volume); for (const k in vs) m[T.by[k].a] = vs[k]; realign(m);
   put(toHex(m), i); base = was; remember(); S.estimate = r.estimate; changed('panel');
 }
 function put(patch, i) { heard = i; S.hear = null; sent = false; S.own = true; try { replace(patch); } finally { S.own = false; } }

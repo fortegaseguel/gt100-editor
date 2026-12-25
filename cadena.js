@@ -37,8 +37,8 @@ export function drawChain() {
   const p = parts(), el = $('#chain'), used = usedSides(), left = el.querySelector('.scroll')?.scrollLeft ?? 0, next = p.after[0] ?? 'end', lane = (c, ids, end, side) => `<div class="lane ${c} ${side} ${used.includes(c.toUpperCase()) ? '' : 'idle'}">${row(ids, end, c)}</div>`;
   el.innerHTML = `<div class="scroll"><div class="line"><span class="end">${icon('in', 22)}<small>IN</small></span><div class="serie">${row(p.before, DIV, 's')}</div>
     <div class="fork" data-group><span class="node" aria-hidden="true">${icon('split', 20)}</span>${lane('a', p.a[0], p.united ? A : MID, 'l')}${lane('b', p.b[0], p.united ? B : MIX, 'l')}${p.united ? ampTile() : `<button class="join" id="join">Unir el ampli<br>en un bloque</button>`}${lane('a', p.a[1], MID, 'r')}${lane('b', p.b[1], MIX, 'r')}<span class="node out" aria-hidden="true">${icon('merge', 20)}</span></div>
-    <div class="serie">${row(p.after, 'end', 's')}</div><button class="end ${S.selected === 'patch' ? 'sel' : ''}" data-open="patch" aria-label="Salida y ajustes del patch">${icon('out', 22)}<small>OUT</small></button></div></div>
-    <div class="under"><button id="add">${icon('plus', 18)} Agregar efecto</button><button data-open="pedals" class="${S.selected === 'pedals' ? 'sel' : ''}">${icon('pedal', 18)} Pedales y asignaciones</button><span class="hint">Arrastra un bloque para moverlo. Con el dedo, mantenlo presionado.</span></div>`;
+    <div class="serie">${row(p.after, 'end', 's')}</div><button class="tile k-util out ${S.selected === 'patch' ? 'sel' : ''}" data-open="patch" aria-label="Salida y ajustes del patch. Patch Level ${esc(show(T.by['PATCH LEVEL']))}"><span class="pic">${icon('out', 30)}</span><b>OUT</b><small>Patch ${esc(show(T.by['PATCH LEVEL']))}</small></button></div></div>
+    <div class="under"><button id="add">${icon('plus', 18)} Agregar efecto</button><button data-open="pedals" class="${S.selected === 'pedals' ? 'sel' : ''}">${icon('pedal', 18)} Pedales y asignaciones</button><span class="hint">Toca un bloque para encenderlo o apagarlo. Mantenlo presionado para abrirlo; para moverlo, mantenlo y arrástralo.</span></div>`;
   el.querySelector('.scroll').scrollLeft = left;
   if ($('#join')) $('#join').onclick = () => setChain(united(chain()));
 }
@@ -70,7 +70,7 @@ export function drawList() {
   }).join('') + levelBox();
 }
 /** Volumen de todo el patch, al final de la cadena. */
-const levelBox = () => { const p = T.by['PATCH LEVEL']; return `<section class="volume plevel" aria-label="Volumen del patch"><label><span><b>Patch Level</b> · volumen de todo el patch</span><input type="range" data-plevel min="${p.lo}" max="${p.hi}" step="1" value="${get(p.path)}"><output>${esc(show(p))}</output></label><p class="note">100 es el volumen normal. El resto de la salida está en <b>OUT</b>, al final de la cadena.</p></section>`; };
+const levelBox = () => { const p = T.by['PATCH LEVEL']; return `<section class="volume plevel" aria-label="Volumen del patch"><label><span><b>Patch Level</b> · volumen de todo el patch</span><input type="range" data-plevel min="${p.lo}" max="${p.hi}" step="1" value="${get(p.path)}"><output>${esc(show(p))}</output></label><p class="note">100 es el volumen normal. El resto de la salida está en el bloque <b>OUT</b>, al final de la cadena.</p></section>`; };
 /** Orden que resulta de soltar `what` en la lista, entre `prev` y `next`. */
 export function dropped(what, prev, next) {
   const p = parts(), inA = p.united && p.a[0].includes(+prev); return next === 'amp' ? moved(what, inA ? A : DIV) : moved(what, next ?? 'end');
@@ -108,10 +108,14 @@ export function step(what, dir) {
 let drag = null;
 export function watchDrag() {
   const el = $('#chain');
+  // Tocar enciende o apaga; mantener presionado abre el bloque; mantener y arrastrar lo mueve.
   el.addEventListener('pointerdown', e => {
-    const t = e.target.closest('.tile'); if (!t || e.button || (t.dataset.id < 4 && t.dataset.id > 1)) return;
+    const t = e.target.closest('.tile'); if (!t || e.button || !t.dataset.id) return;       // Salida no se enciende ni se mueve: tocarla la abre
+    press = { id: t.dataset.id, x: e.clientX, y: e.clientY, t0: Date.now(), moved: false, pointer: e.pointerId };
+    press.timer = setTimeout(() => { if (!press || press.moved || drag?.on) return; const id = press.id; press = null; stop(false); justDragged = Date.now(); navigator.vibrate?.(15); document.dispatchEvent(new CustomEvent('mantener', { detail: id })); }, 550);
+    if (t.dataset.id < 4 && t.dataset.id > 1) return;
     drag = { tile: t, id: t.dataset.id, x: e.clientX, y: e.clientY, on: false, pointer: e.pointerId, touch: e.pointerType === 'touch' };
-    if (drag.touch) drag.timer = setTimeout(() => drag && begin(), 260);
+    if (drag.touch) drag.timer = setTimeout(() => { if (drag) { drag.armed = true; drag.tile.classList.add('armed'); } }, 260);
   });
   const begin = () => {
     drag.on = true; const r = drag.tile.getBoundingClientRect(); drag.dx = drag.x - r.left; drag.dy = drag.y - r.top; drag.ghost = drag.tile.cloneNode(true); drag.ghost.classList.add('ghost'); drag.ghost.style.cssText = `width:${r.width}px;height:${r.height}px`; document.body.append(drag.ghost);
@@ -124,18 +128,27 @@ export function watchDrag() {
     const s = el.querySelector('.scroll'), r = s.getBoundingClientRect(); if (drag.x > r.right - 50) s.scrollLeft += 12; else if (drag.x < r.left + 50) s.scrollLeft -= 12;
   };
   const stop = drop => {
-    if (!drag) return; const d = drag; drag = null; clearTimeout(d.timer); if (!d.on) return; d.ghost.remove(); el.classList.remove('dragging', 'group'); el.querySelectorAll('.moving,.here').forEach(x => x.classList.remove('moving', 'here')); justDragged = Date.now();
+    if (!drag) return; const d = drag; drag = null; clearTimeout(d.timer); d.tile.classList.remove('armed'); if (!d.on) return; d.ghost.remove(); el.classList.remove('dragging', 'group'); el.querySelectorAll('.moving,.here').forEach(x => x.classList.remove('moving', 'here')); justDragged = Date.now();
     if (drop && d.to) { const order = moved(d.id, d.to.dataset.before); if (order.join() !== chain().join()) setChain(order); }
   };
   addEventListener('pointermove', e => {
+    if (press && e.pointerId === press.pointer && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) { press.moved = true; clearTimeout(press.timer); }
     if (!drag || e.pointerId !== drag.pointer) return; const far = Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
-    if (!drag.on) { if (drag.touch) { if (far > 10) { clearTimeout(drag.timer); drag = null; } return; } if (far < 6) return; begin(); }
+    if (!drag.on) { if (drag.touch) { if (far > 10) { if (drag.armed) begin(); else stop(false); } if (!drag?.on) return; } else { if (far < 6) return; begin(); } }
     drag.x = e.clientX; drag.y = e.clientY; move();
   });
-  addEventListener('pointerup', () => stop(true)); addEventListener('pointercancel', () => stop(false)); addEventListener('keydown', e => e.key === 'Escape' && stop(false));
-  el.addEventListener('touchmove', e => { if (drag?.on) e.preventDefault(); }, { passive: false }); el.addEventListener('contextmenu', e => e.target.closest('.tile') && e.preventDefault());
+  const lift = () => { if (!press) return; clearTimeout(press.timer); if (!press.moved && !drag?.on) last = { long: Date.now() - press.t0 >= 400, at: Date.now() }; press = null; };
+  addEventListener('pointerup', () => { lift(); stop(true); }); addEventListener('pointercancel', () => { press && clearTimeout(press.timer); press = null; stop(false); }); addEventListener('keydown', e => e.key === 'Escape' && stop(false));
+  el.addEventListener('touchmove', e => { if (drag?.on || drag?.armed) e.preventDefault(); }, { passive: false }); el.addEventListener('contextmenu', e => e.target.closest('.tile') && e.preventDefault());
 }
-let justDragged = 0; export const wasDrag = () => Date.now() - justDragged < 250;
+let justDragged = 0, press = null, last = null; export const wasDrag = () => Date.now() - justDragged < 250;
+/** Cómo fue el último toque sobre un bloque del dibujo: 'tap', 'long' o 'key' (teclado). */
+export const pressKind = () => last && Date.now() - last.at < 600 ? (last.long ? 'long' : 'tap') : 'key';
+/** Enciende o apaga un bloque del dibujo. false si no tiene interruptor (entonces se abre). */
+export function flip(id) {
+  if (id === 'amp') { flipAmp(); return true; } if (+id === A || +id === B) { const k = `PREAMP ${+id === A ? 'A' : 'B'}: ON/OFF`; edit({ [k]: get(k) ? 0 : 1 }); return true; }
+  const sw = switchOf(+id); if (!sw) return false; edit({ [sw]: get(sw) ? 0 : 1 }); return true;
+}
 
 /** Enciende un efecto en el bloque que corresponda. Devuelve el bloque, o null si hay que elegir cuál reemplazar. */
 export function assign(type, force = null) {

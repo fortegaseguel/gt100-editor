@@ -151,7 +151,7 @@ const A = {
     keepSafe('perfil', next); calibration = next; anchor = null; useProfile(); return { profile: profile?.summary ?? '' };
   },
   apply({ patch, index, slot }) {
-    const pick = result?.picks[index]; if (!pick) throw new Error('Primero busca opciones para una captura.'); const mem = whole(fromHex(patch)), s = slot === 'B' ? 'B' : 'A', set = (k, v) => mem[T.by[k].a] = v; Object.assign(mem, optionBytes(pick, s, getter(mem)(`PREAMP ${s}: LEVEL`) || 50)); for (const c of pick.s.other ? 'AB' : s) set(`PREAMP ${c}: SOLO SW`, 0);
+    const pick = result?.picks[index]; if (!pick) throw new Error('Primero busca opciones para una captura.'); const mem = whole(fromHex(patch)), s = slot === 'B' ? 'B' : 'A', set = (k, v) => mem[T.by[k].a] = v; Object.assign(mem, optionBytes(pick, s, 50)); for (const c of pick.s.other ? 'AB' : s) set(`PREAMP ${c}: SOLO SW`, 0);
     let order = Array.from({ length: 20 }, (_, i) => mem[0x720 + i]); for (const [pre, a, b] of [[2, 17, 18], [3, 18, 19]]) if (!(order.indexOf(a) < order.indexOf(pre) && order.indexOf(pre) < order.indexOf(b))) { order = order.filter(x => x !== pre); order.splice(order.indexOf(a) + 1, 0, pre); } order.forEach((x, i) => mem[0x720 + i] = x);
     anchor = anchorOf(getter(mem), profile, pick.curve); return answer(whole(mem), { estimate: guess(mem) });
   },

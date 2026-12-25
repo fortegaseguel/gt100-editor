@@ -1,7 +1,7 @@
 // Arranque, barra superior, biblioteca, carga de prueba y WRITE.
 import { $, S, T, LOCAL, FILES, local, state, api, loadTable, onChange, changed, replace, markSaved, isDirty, undo, redo, patchName, place, toast, attempt, dialog, esc, toHex, setName, get, word, edit, alike, fromHex, snapshot } from './nucleo.js';
 import { icon, GROUPS, OWN, FX, fxInfo, BLOCKS } from './iconos.js';
-import { drawChain, watchDrag, wasDrag, assign, switchOf, drawList, watchList, soloed, flipAmp } from './cadena.js';
+import { drawChain, watchDrag, wasDrag, assign, switchOf, drawList, watchList, soloed, flipAmp, pressKind, flip } from './cadena.js';
 import { watchControls, closePop } from './controles.js';
 import { drawPanel, watchPanel } from './panel.js';
 import { watchAmp, loadFiles, loadView, estimate, ampForm, namNow, lastChange, useProfile, settle, arrived, quiet } from './ampli.js';
@@ -271,8 +271,8 @@ async function start() {
   $('#test').onclick = e => attempt(async () => { await api('test', { patch: toHex(), slot: S.slot }); known = patchName(); S.status.canUndo = true; drawBar(); toast('Suena en la pedalera, sin guardar. Para conservarlo, pulsa WRITE.'); }, e.currentTarget).then(drawBar);
   $('#back').onclick = e => attempt(async () => { S.live = $('#live').checked = false; const r = await api('undo'); known = r.name; S.status.canUndo = false; toast(`Volvió ${r.name}, como sonaba antes. Tus cambios siguen en la app${LOCAL ? ': enciende En vivo para oírlos' : ''}.`); }, e.currentTarget).then(drawBar);
   $('#live').onchange = e => { S.live = e.target.checked; if (LOCAL) localStorage.vivo = S.live ? 'si' : 'no'; drawBar(); if (S.live) sendLive(); if (S.selected === 'amp') drawPanel(); };
-  $('#chain').addEventListener('click', e => { if (wasDrag()) return; if (e.target.closest('#add')) return palette(); const b = e.target.closest('[data-open]'); if (!b) return; const id = b.dataset.open; openBlock(/^\d+$/.test(id) ? +id : id); });
-  $('#chain').addEventListener('dblclick', e => { const sw = switchOf(+e.target.closest('.tile')?.dataset.id); if (sw) edit({ [sw]: get(sw) ? 0 : 1 }); });
+  $('#chain').addEventListener('click', e => { if (wasDrag()) return; if (e.target.closest('#add')) return palette(); const b = e.target.closest('[data-open]'); if (!b) return; const t = b.closest('.tile'); if (t && pressKind() === 'tap' && flip(t.dataset.id)) return; const id = b.dataset.open; openBlock(/^\d+$/.test(id) ? +id : id); });
+  document.addEventListener('mantener', e => { const id = $(`#chain .tile[data-id="${e.detail}"]`)?.dataset.open ?? e.detail; openBlock(/^\d+$/.test(id) ? +id : id); });
   $('#panel').addEventListener('click', e => { if (e.target.closest('#fxtype')) palette(S.selected); }); $('#panel').addEventListener('change', e => { if (e.target.dataset.line) { toggleLine(e.target.dataset.line); drawPanel(); } });
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); e.shiftKey ? redo() : undo(); } });
   loadFiles().then(() => loadView()).then(() => changed('panel')).catch(() => {}); poll();
