@@ -140,14 +140,14 @@ function offline() { const b = $('#offline'); if (!b) return; const on = !!S.sta
 const done = () => { if (!wide.matches) $('#dialog').close(); };
 function fill(box) {
   box.innerHTML = `<div class="dhead"><h2>Presets</h2>${wide.matches ? '' : `<button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button>`}</div>
-    <div class="sources"><button id="now">Leer el que suena</button><label class="file">Abrir archivo<input type="file" id="import" accept="${LOCAL ? FILES : '.tsl,.syx'}" aria-label="Abrir un archivo .tsl o .syx"></label><button id="restore">Respaldos</button><button id="fresh">Nuevo</button></div>
+    <div class="sources"><button id="now">Leer el que suena</button><label class="file">Abrir archivo<input type="file" id="import" accept="${LOCAL ? FILES : '.tsl,.syx'}" aria-label="Abrir un archivo .tsl o .syx"></label><button id="restore">Respaldos</button><button id="fresh">Nuevo</button><button id="clone" ${S.status.connected && !S.status.readOnly ? '' : 'disabled'}>Copiar este a otra posición</button></div>
     <div id="offline" class="warn" hidden>Conecta la pedalera para cargar sus presets.${LOCAL ? ' <button id="link2" class="main">Conectar</button>' : ''}</div>
     <div class="seg tabs" role="tablist"><button role="tab" data-bank="U">Tuyos (U)</button><button role="tab" data-bank="P">De fábrica (P)</button></div>
     <input id="find" type="search" placeholder="Buscar por nombre o ampli" value="${esc(query)}" aria-label="Buscar preset"><div id="slots"></div>`;
   const tabs = () => box.querySelectorAll('[data-bank]').forEach(b => b.setAttribute('aria-selected', b.dataset.bank === bank));
   tabs(); drawSlots(); offline(); box.querySelector('[data-close]')?.addEventListener('click', () => $('#dialog').close());
   const open = (name, b) => attempt(async () => { const r = await api(name); waiting = false; if (name === 'read') known = r.name; replace(r.patch, { slot: r.slot ?? null, saved: true }); done(); toast(`Abierto: ${r.name}.`); }, b);
-  $('#now').onclick = e => open('read', e.target); $('#fresh').onclick = e => open('blank', e.target); $('#restore').onclick = backups; $('#import').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
+  $('#now').onclick = e => open('read', e.target); $('#fresh').onclick = e => open('blank', e.target); $('#clone').onclick = () => write(true); $('#restore').onclick = backups; $('#import').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
   if ($('#link2')) $('#link2').onclick = async () => (await local).connectDialog();
   $('#find').oninput = e => { query = e.target.value; drawSlots(); };
   box.querySelectorAll('[data-bank]').forEach(b => b.onclick = () => { bank = b.dataset.bank; tabs(); drawSlots(); $('#slots').scrollTop = 0; showSel('nearest'); });
@@ -181,13 +181,23 @@ function rename() {
 }
 // La GT-100 solo guarda letras simples: á pasa a a, ñ a n.
 const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-function write() {
-  const own = S.slot != null && S.slot < 200 ? S.slot : S.status.place != null && S.status.place < 200 ? S.status.place : 0;
-  dialog(`<form method="dialog"><h2>Guardar en la GT-100</h2><label class="ctl wide"><span>Nombre (hasta 16 letras, sin acentos ni ñ)</span><input id="wname" maxlength="16" value="${esc(patchName())}" autocomplete="off"></label><label class="ctl wide"><span>Guardar en la posición</span><select id="wslot">${Array.from({ length: 200 }, (_, i) => `<option value="${i}" ${i === own ? 'selected' : ''}>${place(i)}   ${esc(S.names[i]?.name ?? '...')}</option>`).join('')}</select></label><p id="wtext" class="warn"></p><div class="form end"><button type="button" data-close>Cancelar</button><button type="button" class="main" id="wgo"></button></div></form>`);
-  const draw = () => { const i = +$('#wslot').value, n = S.names[i]; $('#wtext').innerHTML = n ? `Reemplaza <b>${esc(n.name || '(sin nombre)')}</b> en ${place(i)}. Antes se guarda un respaldo de lo que había.` : 'Todavía estoy leyendo el contenido de esa posición.'; $('#wgo').textContent = `Guardar en ${place(i)}`; $('#wgo').disabled = !n; }; draw(); $('#wslot').onchange = draw; $('#dialog form').onsubmit = e => { e.preventDefault(); $('#wname').blur(); };
+function write(copy = false) {
+  const mine = S.slot != null && S.slot < 200, own = mine ? S.slot : S.status.place != null && S.status.place < 200 ? S.status.place : 0;
+  let mode = mine && !copy ? 'here' : 'copy', to = mine ? (own + 1) % 200 : own;
+  const nameOf = i => esc(S.names[i]?.name ?? '...'), at = () => mode === 'here' ? own : to;
+  dialog(`<form method="dialog"><h2>Guardar en la GT-100</h2>${mine ? `<div class="seg wmode" role="radiogroup" aria-label="Dónde guardar"><button type="button" role="radio" data-mode="here">Aquí, en ${place(own)}</button><button type="button" role="radio" data-mode="copy">Copia en otra posición</button></div>` : ''}<label class="ctl wide"><span>Nombre (hasta 16 letras, sin acentos ni ñ)</span><input id="wname" maxlength="16" value="${esc(patchName())}" autocomplete="off"></label><div id="wwhere"></div><p id="wtext" class="warn"></p><div class="form end"><button type="button" data-close>Cancelar</button><button type="button" class="main" id="wgo"></button></div></form>`);
+  const where = () => { $('#wwhere').innerHTML = mode === 'here' ? '' : `<label class="ctl wide"><span>Banco</span><select id="wbank">${Array.from({ length: 50 }, (_, k) => `<option value="${k}" ${k === Math.floor(to / 4) ? 'selected' : ''}>Banco U${String(k + 1).padStart(2, '0')}</option>`).join('')}</select></label><div class="ctl wide"><span>Posición dentro del banco</span><div class="wnum" role="radiogroup" aria-label="Posición dentro del banco"></div></div>`; nums(); };
+  const nums = () => { const el = $('.wnum'); if (el) el.innerHTML = [0, 1, 2, 3].map(k => { const i = Math.floor(to / 4) * 4 + k; return `<button type="button" role="radio" aria-checked="${i === to}" data-num="${i}"><b>${i % 4 + 1}</b> ${nameOf(i)}${i === own && mine ? ' <small>(este)</small>' : ''}</button>`; }).join(''); };
+  const draw = () => { const i = at(), n = S.names[i]; document.querySelectorAll('.wmode [data-mode]').forEach(b => b.setAttribute('aria-checked', b.dataset.mode === mode)); nums();
+    $('#wtext').innerHTML = !n ? 'Todavía estoy leyendo el contenido de esa posición.' : `${mode === 'copy' && i === own && mine ? 'Es la misma posición en que estás. ' : ''}Reemplaza <b>${esc(n.name || '(sin nombre)')}</b> en ${place(i)}. Antes se guarda un respaldo de lo que había.${mode === 'copy' && mine && i !== own ? ` ${place(own)} queda como estaba guardado.` : ''}`;
+    $('#wgo').textContent = `${mode === 'copy' && mine ? 'Copiar' : 'Guardar'} en ${place(i)}`; $('#wgo').disabled = !n; };
+  where(); draw(); $('#dialog form').onsubmit = e => { e.preventDefault(); $('#wname').blur(); };
+  $('#dialog form').onclick = e => { const b = e.target.closest('button'); if (b?.dataset.mode && b.dataset.mode !== mode) { mode = b.dataset.mode; where(); draw(); } if (b?.dataset.num) { to = +b.dataset.num; draw(); } };
+  $('#dialog form').onchange = e => { if (e.target.id === 'wbank') { to = +e.target.value * 4 + to % 4; draw(); } };
   $('#wgo').onclick = e => attempt(async () => {
-    const i = +$('#wslot').value; const title = plain($('#wname').value).trimEnd(); if (!title) throw new Error('Escribe un nombre para el preset.'); if (title !== patchName()) setName(title); const r = await api('write', { slot: i, patch: toHex(), expected: S.names[i].name });
-    delete S.drafts[slotKey()]; delete S.drafts[i]; S.slot = i; waiting = false; S.names = (await api('names')).names; markSaved(); $('#dialog').close(); toast(`Guardado como ${patchName()} en ${r.place} y comprobado. El anterior quedó en Respaldos.`);
+    const i = at(), from = S.slot; const title = plain($('#wname').value).trimEnd(); if (!title) throw new Error('Escribe un nombre para el preset.'); if (title !== patchName()) setName(title); const r = await api('write', { slot: i, patch: toHex(), expected: S.names[i].name });
+    delete S.drafts[slotKey()]; delete S.drafts[i]; S.slot = i; waiting = false; S.names = (await api('names')).names; markSaved(); $('#dialog').close();
+    toast(mine && from !== i ? `Copiado como ${patchName()} en ${r.place} y comprobado. Ahora estás en la copia; ${place(from)} quedó como estaba. Lo que había en ${r.place} quedó en Respaldos.` : `Guardado como ${patchName()} en ${r.place} y comprobado. El anterior quedó en Respaldos.`);
   }, e.target).then(() => $('#wtext') && $('#dialog').open && api('names').then(r => { S.names = r.names; draw(); }).catch(() => {}));
 }
 
@@ -254,7 +264,7 @@ async function start() {
   await loadTable(); const list = document.createElement('datalist'); list.id = 'targets'; list.innerHTML = T.targets.map(t => `<option value="${esc(t)}">`).join(''); document.body.append(list);
   watchControls(); watchPanel(); watchPedals(openBlock); watchList(); watchAmp(); watchDrag(); let draft = null; try { draft = JSON.parse(localStorage.draft || 'null'); } catch {}
   if (draft) { replace(draft.patch, { slot: draft.slot, first: true }); S.saved = draft.saved; } else { let r; try { r = await api('read'); } catch { r = await api('blank'); } replace(r.patch, { slot: r.slot ?? null, saved: true, first: true }); }
-  $('#chain .tile.sel')?.scrollIntoView({ inline: 'center', block: 'nearest' }); $('#open').onclick = library; $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1); $('#menu').onclick = menu; $('#rename').onclick = rename; $('#undo').onclick = undo; $('#redo').onclick = redo; $('#write').onclick = write; $('#pending').onclick = pendingList;
+  $('#chain .tile.sel')?.scrollIntoView({ inline: 'center', block: 'nearest' }); $('#open').onclick = library; $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1); $('#menu').onclick = menu; $('#rename').onclick = rename; $('#undo').onclick = undo; $('#redo').onclick = redo; $('#write').onclick = () => write(); $('#pending').onclick = pendingList;
   $('#foot').onclick = e => { const f = e.target.closest('[data-foot]')?.dataset.foot; if (f === 'back') closeBlock(); if (f === 'use') $('#use')?.click(); if (f === 'again') $('#again')?.click(); if (f === 'drop') { const was = JSON.parse(entry); closeBlock(); replace(toHex(was)); toast('Cambios de este bloque descartados.'); } };
   document.addEventListener('usada', closeBlock); $('#list').onclick = e => { const f = e.target.closest('[data-flip]'), o = e.target.closest('[data-open]'); if (f?.dataset.flip === 'amp') flipAmp(); else if (f) { const sw = switchOf(+f.dataset.flip); edit({ [sw]: get(sw) ? 0 : 1 }); } else if (o) openBlock(o.dataset.open === 'amp' ? 'amp' : +o.dataset.open); };
   if (LOCAL) { $('#link').onclick = async () => (await local).connectDialog(); (APP ? Promise.resolve() : renew()).finally(() => local.then(l => l.auto())); watchSwitches(); }

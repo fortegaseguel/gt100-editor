@@ -48,7 +48,7 @@ function setMaster(v) {
   for (const c in next) { const el = $(`#panel .dial[data-p="${PRE(c)('LEVEL')}"]`); if (el) refreshDial(el); }
 }
 function showMaster() { const x = $('#ampvol'); if (!x) return; x.value = master(); $('#ampvolv').textContent = masterText(); }
-const masterBox = () => `<section class="volume" aria-label="Volumen general del ampli"><label><span><b>Volumen del ampli</b></span><input type="range" id="ampvol" min="0" max="100" step="1" value="${master()}"><output id="ampvolv">${masterText()}</output></label><p class="note">${usedSides() === 'AB' ? 'Mueve A y B juntos y mantiene su proporción.' : `Es el LEVEL del canal ${usedSides()}.`} No cambia la saturación.</p><div class="form"><button class="bypass" data-ampflip aria-pressed="${!ampOn()}">${ampOn() ? 'Bypass del ampli' : '✕ Ampli en bypass: volver a encender'}</button></div>${ampOn() ? '' : `<p class="note">${usedSides() === 'AB' ? 'A y B están apagados' : 'El ampli está apagado'}: la guitarra pasa directo a los demás efectos.</p>`}</section>`;
+const masterBox = () => `<section class="volume" aria-label="Volumen general del ampli"><label><span><b>Volumen del ampli</b></span><input type="range" id="ampvol" min="0" max="100" step="1" value="${master()}"><output id="ampvolv">${masterText()}</output></label><p class="note">${usedSides() === 'AB' ? 'Mueve A y B juntos y mantiene su proporción.' : `Es el LEVEL del canal ${usedSides()}.`} No cambia la saturación.</p><div class="form"><button id="bypass" aria-pressed="${!!S.hear}" ${S.live && S.status.connected ? '' : 'disabled'}>${S.hear ? '♪ Suena bypass: volver al preset' : 'Oír bypass'}</button></div><p class="note">${S.live && S.status.connected ? 'Bypass apaga todos los efectos y el ampli, para comparar con la guitarra directa. Tu preset no cambia.' : 'Para oír el bypass, conecta la pedalera y enciende En vivo.'}</p>${ampOn() ? '' : `<p class="note">${usedSides() === 'AB' ? 'A y B están apagados' : 'El ampli está apagado'}: la guitarra pasa directo a los demás efectos.</p>`}</section>`;
 function manual() {
   const used = usedSides(), mode = used === 'AB' ? 'AB' : used;
   return `${estimateHtml()}<div class="mode"><div class="seg" role="radiogroup" aria-label="Canales en uso">${[['A', 'Solo A'], ['B', 'Solo B'], ['AB', 'A + B']].map(([k, t]) => `<button role="radio" aria-checked="${k === mode}" data-side="${k}">${t}</button>`).join('')}</div>
@@ -146,6 +146,8 @@ function resume() {
   const t = stored(); if (!t?.base || !alike(fromHex(t.now), S.mem)) return; base = t.base; const i = S.view?.capture === t.capture ? S.view.options.slice(0, 2).findIndex(o => volumeKey(o) === t.key) : -1;
   if (i >= 0) { heard = picked = i; sent = false; ({ volume, volume0, own, sides } = t); slotPick = sides === 'B' ? 'B' : slotPick; }
 }
+/** Al mover un volumen vuelve a sonar el preset. */
+function unhear() { if (!S.hear) return; S.hear = null; const b = $('#bypass'); if (b) { b.textContent = 'Oír bypass'; b.setAttribute('aria-pressed', false); } }
 /** Deja de sonar el bypass de comparación. */
 export const quiet = () => { if (ear) ear.stop = true; if (S.hear) { S.hear = null; changed('hear'); } };
 export const arrived = () => { if (heard !== null && !sent) { sent = true; changed('panel'); } };
@@ -204,9 +206,9 @@ export function watchAmp() {
   onChange(why => { if (why === 'knob' && document.activeElement?.id !== 'ampvol') showMaster(); });
   p.addEventListener('input', e => {
     const x = e.target; if (x.id === 'balance') { edit({ 'MIXER: CH.A/B BALANCE': +x.value }, 'bal', 'knob'); x.previousElementSibling.textContent = `A ${100 - x.value} %`; x.nextElementSibling.textContent = `B ${x.value} %`; }
-    if (x.id === 'ampvol') setMaster(+x.value);
+    if (x.id === 'ampvol') { unhear(); setMaster(+x.value); }
     if (x.id === 'vol') {
-      x.nextElementSibling.textContent = sign(+x.value); if (S.hear) { S.hear = null; const b = $('#bypass'); b.textContent = 'Oír bypass'; b.setAttribute('aria-pressed', false); }
+      x.nextElementSibling.textContent = sign(+x.value); unhear();
       setVolume(volume0 + +x.value);
     }
     if (x.dataset.boost) { form.levels[x.dataset.boost] = +x.value; x.nextElementSibling.textContent = `${x.value > 0 ? '+' : ''}${x.value} dB`; keep(); slide(); }

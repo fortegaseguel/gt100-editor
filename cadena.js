@@ -1,5 +1,5 @@
 // La cadena: una línea, la bifurcación A / B y el ampli como un solo bloque. Se reordena arrastrando.
-import { $, S, get, word, chain, setChain, edit, esc, toast, T, toHex, changed } from './nucleo.js';
+import { $, S, get, word, chain, setChain, edit, esc, toast, T, toHex, changed, show } from './nucleo.js';
 import { icon, BLOCKS, fxInfo } from './iconos.js';
 
 const A = 2, B = 3, DIV = 17, MID = 18, MIX = 19, ONLY_FX2 = ['TERA ECHO', 'OVERTONE'];
@@ -67,8 +67,10 @@ export function drawList() {
   $('#list').innerHTML = `<h3>Bloques en orden</h3>${soloBar()}` + ids.map(id => {
     const x = id === 'amp' ? { label: 'Ampli', icon: 'amp', kind: 'amp', on: !!ampOn(), sub: [...usedSides()].map(c => `${c}: ${word(`PREAMP ${c}: TYPE`)}`).join(' + ') } : info(id), sub = [side(id), x.sub].filter(Boolean).join(' · ');
     return `<div class="row ${S.solo.size && !S.solo.has(id) && canSolo(id) ? 'hush' : ''}" data-row="${id}"><button class="grip" data-grip="${id}" aria-label="Mover ${esc(x.label)}. Arrástralo, o usa las flechas arriba y abajo.">${icon('grip', 20)}</button><button class="tile k-${x.kind} ${x.on === false ? 'off' : ''}" data-open="${id}"><span class="pic">${icon(x.icon, 24)}</span><span><b>${esc(x.label)}</b><small>${esc(sub) || '&nbsp;'}</small></span></button>${soloButton(id)}${x.on === null ? '<span class="noflip"></span>' : `<button class="onoff" role="switch" aria-checked="${x.on}" data-flip="${id}" aria-label="Encender o apagar ${esc(x.label)}">${x.on ? 'ON' : 'OFF'}</button>`}</div>`;
-  }).join('');
+  }).join('') + levelBox();
 }
+/** Volumen de todo el patch, al final de la cadena. */
+const levelBox = () => { const p = T.by['PATCH LEVEL']; return `<section class="volume plevel" aria-label="Volumen del patch"><label><span><b>Patch Level</b> · volumen de todo el patch</span><input type="range" data-plevel min="${p.lo}" max="${p.hi}" step="1" value="${get(p.path)}"><output>${esc(show(p))}</output></label><p class="note">100 es el volumen normal. El resto de la salida está en <b>OUT</b>, al final de la cadena.</p></section>`; };
 /** Orden que resulta de soltar `what` en la lista, entre `prev` y `next`. */
 export function dropped(what, prev, next) {
   const p = parts(), inA = p.united && p.a[0].includes(+prev); return next === 'amp' ? moved(what, inA ? A : DIV) : moved(what, next ?? 'end');
@@ -76,6 +78,7 @@ export function dropped(what, prev, next) {
 export function watchList() {
   const el = $('#list'); let d = null; const rows = () => [...el.querySelectorAll('.row')].filter(r => r !== d.row);
   const put = order => { if (order.join() !== chain().join()) setChain(order); };
+  el.addEventListener('input', e => { const x = e.target; if (!x.matches('[data-plevel]')) return; edit({ 'PATCH LEVEL': +x.value }, 'PATCH LEVEL', 'knob'); x.nextElementSibling.textContent = show(T.by['PATCH LEVEL']); });
   el.addEventListener('pointerdown', e => { const g = e.target.closest('.grip'); if (!g || e.button) return; e.preventDefault(); const row = g.closest('.row'); g.setPointerCapture(e.pointerId); d = { row, g, y: e.clientY, at: e.clientY, top: scrollY, id: e.pointerId }; row.classList.add('lifted'); roll(); });
   const place = () => { d.row.style.transform = `translateY(${d.at - d.y + scrollY - d.top}px)`; const list = rows(); d.to = list.findIndex(r => { const b = r.getBoundingClientRect(); return d.at < b.top + b.height / 2; }); if (d.to < 0) d.to = list.length; list.forEach((r, i) => { r.classList.toggle('above', i === d.to); r.classList.toggle('below', i === d.to - 1 && d.to === list.length); }); };
   const roll = () => { if (!d) return; const step = d.at < 110 ? -9 : d.at > innerHeight - 110 ? 9 : 0; if (step && d.to !== undefined) { scrollBy(0, step); place(); } requestAnimationFrame(roll); };
