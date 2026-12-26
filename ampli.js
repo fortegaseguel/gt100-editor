@@ -49,7 +49,7 @@ function setJoint(k, v) {
 }
 function showJoint(k) { const x = $('#' + ID[k]); if (!x || document.activeElement === x) return; x.value = top(k); $(`#${ID[k]}v`).textContent = jointText(k); }
 const joint = (k, name, hi) => `<label><span><b>${name}</b></span><input type="range" id="${ID[k]}" min="0" max="${hi}" step="1" value="${top(k)}"><output id="${ID[k]}v">${jointText(k)}</output></label>`;
-const masterBox = () => `<section class="volume joint" aria-label="Volumen y gain generales del ampli">${joint('LEVEL', 'Volumen del ampli', 100)}${joint('GAIN', 'Gain del ampli', T.by['PREAMP A: GAIN'].hi)}<p class="note">${usedSides() === 'AB' ? 'Cada uno mueve A y B juntos y mantiene su proporción.' : `Son el LEVEL y el GAIN del canal ${usedSides()}.`} El volumen no cambia la saturación; el gain sí.</p><div class="form"><button id="bypass" aria-pressed="${!!S.hear}" ${S.live && S.status.connected ? '' : 'disabled'}>${S.hear ? '♪ Suena bypass: volver al preset' : 'Oír bypass'}</button></div><p class="note">${S.live && S.status.connected ? 'Bypass apaga todos los efectos y el ampli, para comparar con la guitarra directa. Tu preset no cambia.' : 'Para oír el bypass, conecta la pedalera y enciende En vivo.'}</p>${ampOn() ? '' : `<p class="note">${usedSides() === 'AB' ? 'A y B están apagados' : 'El ampli está apagado'}: la guitarra pasa directo a los demás efectos.</p>`}</section>`;
+const masterBox = () => `<section class="volume joint" aria-label="Volumen y gain del bloque Ampli">${joint('LEVEL', 'Volumen del bloque', 100)}${joint('GAIN', 'Gain del bloque', T.by['PREAMP A: GAIN'].hi)}<p class="note">${usedSides() === 'AB' ? 'Controlan el volumen y el gain de A y B al mismo tiempo, y mantienen su proporción.' : `Son el LEVEL y el GAIN del canal ${usedSides()}.`} El volumen no cambia la saturación; el gain sí.</p><div class="form"><button id="bypass" aria-pressed="${!!S.hear}" ${S.live && S.status.connected ? '' : 'disabled'}>${S.hear ? '♪ Suena bypass: volver al preset' : 'Oír bypass'}</button></div><p class="note">${S.live && S.status.connected ? 'Bypass apaga todos los efectos y el ampli, para comparar con la guitarra directa. Tu preset no cambia.' : 'Para oír el bypass, conecta la pedalera y enciende En vivo.'}</p>${ampOn() ? '' : `<p class="note">${usedSides() === 'AB' ? 'A y B están apagados' : 'El ampli está apagado'}: la guitarra pasa directo a los demás efectos.</p>`}</section>`;
 function manual() {
   const used = usedSides(), mode = used === 'AB' ? 'AB' : used;
   return `${estimateHtml()}<div class="mode"><div class="seg" role="radiogroup" aria-label="Canales en uso">${[['A', 'Solo A'], ['B', 'Solo B'], ['AB', 'A + B']].map(([k, t]) => `<button role="radio" aria-checked="${k === mode}" data-side="${k}">${t}</button>`).join('')}</div>
@@ -79,14 +79,14 @@ const guide = v => `<details data-more="Criterio"><summary>¿Cuánto match es su
 const listenBar = () => `${!S.status.connected ? '<p class="note">Conecta la pedalera para oírlas al tocarlas.</p>' : !S.live ? '<p class="note">Enciende En vivo para oírlas al tocarlas.</p>' : base === null ? '<p class="note">Toca una opción para ponerla en el preset y oírla en la pedalera. No se guarda hasta que pulses WRITE.</p>' : ''}${base !== null ? '<div class="form"><button id="mine2">Volver a como estaba</button></div>' : S.slot != null && S.saved && isDirty() ? '<div class="form"><button id="saved">Volver al preset guardado</button></div>' : ''}`;
 /** Con match casi igual decide lo práctico, no el número. */
 const tie = two => { const [a, b] = two; if (!b || a.blend === b.blend || Math.abs(a.match - b.match) >= 3) return ''; const n = a.blend ? 2 : 1; return `<p class="tip"><b>Casi empatadas: parte por la opción ${n}, de un solo ampli.</b> Es más predecible y deja libre el otro canal. Quédate con A + B si al tocar te gusta más su ataque o su cuerpo.</p>`; };
-// ---- volumen de la opción, en dB sobre LEVEL 50 del ampli. Solo cambia el bloque Ampli: PATCH LEVEL, EQ y lo demás quedan como los tengas.
+// ---- volumen de la opción, en dB sobre LEVEL 60 del ampli (BASE): ni muy fuerte ni muy bajo. El GAIN es el de la captura. Solo cambia el bloque Ampli: PATCH LEVEL, EQ y lo demás quedan como los tengas.
 const db = x => 20 * Math.log10(Math.max(x, 1) / 50), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const volumeKey = o => Object.values(o.settings).join('|');
 // `own`: LEVEL con que la opción llega a sus amplis. `sides`: canales que usa.
 let volume = 0, volume0 = 0, own = 50, sides = 'A';
-const most = () => db(100), fit = v => clamp(Math.round(v), -20, Math.floor(most()));
-/** El volumen de la opción es el LEVEL de los canales que usa: 0 dB es LEVEL 50. */
-function volumeBytes(v) { const r = {}; for (const c of sides) r[`PREAMP ${c}: LEVEL`] = clamp(Math.round(50 * 10 ** (v / 20)), 0, 100); return r; }
+const BASE = 60, most = () => db(100) - db(BASE), fit = v => clamp(Math.round(v), -20, Math.floor(most()));
+/** El volumen de la opción es el LEVEL de los canales que usa: 0 dB es LEVEL BASE. */
+function volumeBytes(v) { const r = {}; for (const c of sides) r[`PREAMP ${c}: LEVEL`] = clamp(Math.round(BASE * 10 ** (v / 20)), 0, 100); return r; }
 /** Deja el preset con ese volumen y lo recuerda: para estos ajustes exactos y, de referencia, para los mismos amplis. */
 function setVolume(v) {
   const o = S.view.options[picked]; volume = fit(v); S.own = true; try { edit(volumeBytes(volume), 'volumen', 'knob'); } finally { S.own = false; }
@@ -122,7 +122,7 @@ let turn = 0, base = null, sent = false;
 async function choose(i) {
   if (running() || ear) return; const mine = ++turn, was = base ?? toHex(), o = S.view.options[i], r = await api('apply', { patch: was, index: i, slot: slotPick }); if (mine !== turn) return;
   const m = fromHex(r.patch); if (!o.blend) m[T.by[`PREAMP ${slotPick === 'B' ? 'A' : 'B'}: ON/OFF`].a] = 0;       // el canal que no se usa queda apagado, también a la vista
-  sides = o.blend ? 'AB' : slotPick === 'B' ? 'B' : 'A'; own = 50; volume0 = 0; volume = 0; result = ''; const vs = volumeBytes(volume); for (const k in vs) m[T.by[k].a] = vs[k]; realign(m);
+  sides = o.blend ? 'AB' : slotPick === 'B' ? 'B' : 'A'; own = BASE; volume0 = 0; volume = 0; result = ''; const vs = volumeBytes(volume); for (const k in vs) m[T.by[k].a] = vs[k]; realign(m);
   put(toHex(m), i); base = was; remember(); S.estimate = r.estimate; changed('panel');
 }
 function put(patch, i) { heard = i; S.hear = null; sent = false; S.own = true; try { replace(patch); } finally { S.own = false; } }
