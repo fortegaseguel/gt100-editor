@@ -6,13 +6,21 @@ const SR = 48000, LOOPS = [['celestial', 'Limpia'], ['pop-punk', 'Rítmica'], ['
 const P = { key: null, loop: 'celestial', cab: 'auto', vol: 80, dry: false, playing: false, busy: null, error: '' };
 try { Object.assign(P, JSON.parse(localStorage.previa || '{}'), { key: null, dry: false, playing: false }); } catch {}
 const keep = () => { try { localStorage.previa = JSON.stringify({ loop: P.loop, cab: P.cab, vol: P.vol }); } catch {} };
-let files = [], chosen = '', short = f => f, onUse = () => {}, query = '', onlyFav = false;
+let files = [], chosen = '', short = f => f, onUse = () => {}, query = '', show = 'all', newCat = false;
 // Favoritas: se guardan en este equipo, por clave de captura.
 let favs; try { favs = new Set(JSON.parse(localStorage.favoritas || '[]')); } catch { favs = new Set(); }
 const saveFavs = () => { try { localStorage.favoritas = JSON.stringify([...favs]); } catch {} };
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** Las capturas que muestra la lista: busca por nombre y, si pides, solo favoritas. */
-const shownList = () => { const w = norm(query).split(/\s+/).filter(Boolean); return files.filter(f => (!onlyFav || favs.has(f)) && w.every(x => norm(short(f)).includes(x))); };
+// Categorías: la app propone una por el nombre del archivo; tú la cambias o creas las tuyas. '' = sin categoría a propósito.
+const BASE = ['Clean', 'Edge of breakup', 'Crunch', 'High gain', 'Lead'];
+let cats, mine; try { cats = JSON.parse(localStorage.categorias || '{}'); mine = JSON.parse(localStorage.categoriasPropias || '[]'); } catch { cats = {}; mine = []; }
+const saveCats = () => { try { localStorage.categorias = JSON.stringify(cats); localStorage.categoriasPropias = JSON.stringify(mine); } catch {} };
+const guess = n => { const s = ' ' + norm(n).replace(/[_.-]+/g, ' ') + ' '; return /edge|break ?up|\bebu\b/.test(s) ? 'Edge of breakup' : /clean|limpi|\bcln\b/.test(s) ? 'Clean' : /lead|\bld\b|solo/.test(s) ? 'Lead' : /hi(gh)? ?gain|\bhg\b|metal|djent/.test(s) ? 'High gain' : /crunch|\bcrn\b|drive|\bod\b/.test(s) ? 'Crunch' : ''; };
+export const catOf = k => k in cats ? cats[k] : guess(short(k));
+const allCats = () => [...new Set([...BASE, ...mine, ...files.map(catOf).filter(Boolean)])];
+const passes = f => show === 'all' || (show === 'fav' ? favs.has(f) : show === '' ? !catOf(f) : catOf(f) === show);
+const shownList = () => { const w = norm(query).split(/\s+/).filter(Boolean); return files.filter(f => passes(f) && w.every(x => norm(short(f) + ' ' + catOf(f)).includes(x))); };
 const now = () => P.key && files.includes(P.key) ? P.key : chosen;
 
 // ---- motor: un worker; cada captura se procesa una vez por loop y queda guardada en memoria
@@ -108,36 +116,42 @@ const stateText = () => P.error ? `✕ ${P.error}` : P.dry ? '♪ Suena la guita
 export function previaHtml(list, selected, name) {
   files = list || []; short = name; if (!files.length) return '';
   if (selected !== chosen) { chosen = selected; P.key = null; P.error = ''; if (P.playing) queueMicrotask(() => { swap(); render(); }); }
-  const k = now(), fav = favs.has(k), nf = [...favs].filter(f => files.includes(f)).length;
+  const k = now(), fav = favs.has(k), nf = files.filter(f => favs.has(f)).length, c = catOf(k), count = x => files.filter(f => catOf(f) === x).length;
   return `<section class="group previa" id="previa"><h3>Escuchar la captura</h3><p class="note">Suena en este equipo, con una guitarra grabada, para que sepas más o menos qué esperar. No es la GT-100 ni tu guitarra.</p>
     <div class="pvname">${files.length > 1 ? `<button data-pv="prev" aria-label="Captura anterior">◀</button>` : ''}<b>${esc(name(k))}</b><button class="pvstar" data-pv="fav" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de favoritas' : 'Marcar como favorita'}">${fav ? '★ Favorita' : '☆ Favorita'}</button>${files.length > 1 ? `<button data-pv="next" aria-label="Captura siguiente">▶</button>` : ''}</div>
+    <div class="pvcat"><label for="pvcat">Categoría</label><select id="pvcat">${['', ...allCats()].map(x => `<option value="${esc(x)}" ${x === c ? 'selected' : ''}>${x ? esc(x) : 'Sin categoría'}</option>`).join('')}<option value="__nueva__">+ Nueva categoría…</option></select>${!(k in cats) && c ? '<small>Propuesta por el nombre</small>' : ''}</div>
+    ${newCat ? `<div class="pvnew"><input id="pvnewcat" maxlength="30" placeholder="Nombre de la categoría" aria-label="Nombre de la nueva categoría"><button data-pv="addcat" class="main">Crear</button><button data-pv="nocat">Cancelar</button></div>` : ''}
     <div class="form"><button class="main" data-pv="play" aria-pressed="${P.playing}">${P.playing ? '■ Detener' : '▶ Escuchar'}</button><button data-pv="dry" aria-pressed="${P.dry}">${P.dry ? '✓ ' : ''}Guitarra sola</button></div>
     <button class="main pvemular" data-pv="use">Emular esta captura</button>
     <p class="note pvstate" role="status" id="pvstate">${esc(stateText())}</p>
     <div class="ctl fit"><span>Guitarra</span><div class="seg" role="radiogroup" aria-label="Guitarra grabada">${LOOPS.map(([id, t]) => `<button role="radio" aria-checked="${P.loop === id}" data-pvloop="${id}">${t}</button>`).join('')}</div></div>
     <div class="ctl fit"><span>Gabinete</span><div class="seg" role="radiogroup" aria-label="Gabinete">${CABS.map(([id, t]) => `<button role="radio" aria-checked="${P.cab === id}" data-pvcab="${id}">${t}</button>`).join('')}</div></div>
     <label class="ctl pvvol"><span>Volumen de la muestra: <output>${P.vol} %</output></span><input type="range" id="pvvol" min="0" max="100" value="${P.vol}"></label>
-    ${files.length > 1 ? `<div class="pvlib"><h4>Tus capturas</h4><div class="pvfind"><input type="search" id="pvq" placeholder="Buscar por nombre" aria-label="Buscar capturas por nombre" value="${esc(query)}"><div class="seg" role="radiogroup" aria-label="Qué capturas mostrar"><button role="radio" aria-checked="${!onlyFav}" data-pvfav="0">Todas (${files.length})</button><button role="radio" aria-checked="${onlyFav}" data-pvfav="1">★ Favoritas (${nf})</button></div></div><div id="pvlist" role="listbox" aria-label="Capturas">${listHtml()}</div></div>` : ''}</section>`;
+    ${files.length > 1 ? `<div class="pvlib"><h4>Tus capturas</h4><div class="pvfind"><input type="search" id="pvq" placeholder="Buscar por nombre" aria-label="Buscar capturas por nombre" value="${esc(query)}"><div class="seg pvshow" role="radiogroup" aria-label="Qué capturas mostrar">${[['all', `Todas (${files.length})`], ['fav', `★ Favoritas (${nf})`], ...allCats().filter(x => count(x) || mine.includes(x) || x === show).map(x => [x, `${x} (${count(x)})`]), ...(count('') ? [['', `Sin categoría (${count('')})`]] : [])].map(([v, l]) => `<button role="radio" aria-checked="${show === v}" data-pvshow="${esc(v)}">${esc(l)}</button>`).join('')}</div></div><div id="pvlist" role="listbox" aria-label="Capturas">${listHtml()}</div></div>` : ''}</section>`;
 }
 function listHtml() {
   const l = shownList(), k = now();
-  if (!l.length) return `<p class="note">${onlyFav && !favs.size ? 'Todavía no marcas favoritas. Toca ☆ Favorita en la captura que suena.' : 'Ninguna captura coincide.'}</p>`;
-  return l.map(f => `<button role="option" aria-selected="${f === k}" data-pvpick="${esc(f)}"><span class="pvmark" aria-hidden="true">${f === k ? '▶' : ''}</span><span class="pvn">${esc(short(f))}</span>${favs.has(f) ? '<span class="pvf">★<span class="vh"> favorita</span></span>' : ''}</button>`).join('');
+  if (!l.length) return `<p class="note">${show === 'fav' && !favs.size ? 'Todavía no marcas favoritas. Toca ☆ Favorita en la captura que suena.' : 'Ninguna captura coincide.'}</p>`;
+  return l.map(f => `<button role="option" aria-selected="${f === k}" data-pvpick="${esc(f)}"><span class="pvmark" aria-hidden="true">${f === k ? '▶' : ''}</span><span class="pvn">${esc(short(f))}${catOf(f) ? `<small>${esc(catOf(f))}</small>` : ''}</span>${favs.has(f) ? '<span class="pvf">★<span class="vh"> favorita</span></span>' : ''}</button>`).join('');
 }
 function paint() { const b = $('#previa'); if (!b) return; const s = $('#pvstate'); if (s) s.textContent = stateText(); const p = b.querySelector('[data-pv=play]'); if (p) { p.textContent = P.playing ? '■ Detener' : '▶ Escuchar'; p.setAttribute('aria-pressed', P.playing); } }
 const redraw = () => { const b = $('#previa'); if (!b) return; const top = $('#pvlist')?.scrollTop; b.outerHTML = previaHtml(files, chosen, short); const l = $('#pvlist'); if (l && top) l.scrollTop = top; };
 export function watchPrevia(panel, use) {
   onUse = use;
   panel.addEventListener('click', e => {
-    const b = e.target.closest('[data-pv],[data-pvloop],[data-pvcab],[data-pvfav],[data-pvpick]'); if (!b) return; const d = b.dataset;
+    const b = e.target.closest('[data-pv],[data-pvloop],[data-pvcab],[data-pvshow],[data-pvpick]'); if (!b) return; const d = b.dataset;
     if (d.pv === 'play') play(); if (d.pv === 'dry') { P.dry = !P.dry; redraw(); swap(); }
     if (d.pv === 'prev' || d.pv === 'next') { const l = shownList().length ? shownList() : files, i = l.indexOf(now()), n = l.length; P.key = l[i < 0 ? 0 : (i + (d.pv === 'next' ? 1 : -1) + n) % n]; P.error = ''; redraw(); if (P.playing) { swap(); render(); } }
     if (d.pv === 'fav') { const k = now(); favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); redraw(); }
-    if (d.pvfav) { onlyFav = d.pvfav === '1'; redraw(); }
+    if (d.pvshow !== undefined) { show = d.pvshow; redraw(); }
+    if (d.pv === 'addcat') { const v = $('#pvnewcat').value.trim().replace(/\s+/g, ' '); if (!v) return $('#pvnewcat').focus(); const name = allCats().find(x => norm(x) === norm(v)) || v; if (!allCats().includes(name)) mine.push(name); cats[now()] = name; newCat = false; saveCats(); redraw(); }
+    if (d.pv === 'nocat') { newCat = false; redraw(); }
     if (d.pvpick) { P.key = d.pvpick; P.error = ''; redraw(); if (P.playing) { swap(); render(); } }
     if (d.pv === 'use') { const k = now(); P.key = null; onUse(k); }
     if (d.pvloop) { P.loop = d.pvloop; keep(); t0 = null; if (P.playing && !pcm.has(want())) { stopSrc(); P.busy = 0; } redraw(); if (P.playing) loopAt(P.loop, SR).then(() => { swap(); render(); }); }
     if (d.pvcab) { P.cab = d.pvcab; keep(); cab(); redraw(); }
   });
+  panel.addEventListener('change', e => { if (e.target.id !== 'pvcat') return; const v = e.target.value; if (v === '__nueva__') { newCat = true; redraw(); $('#pvnewcat')?.focus(); return; } cats[now()] = v; newCat = false; saveCats(); redraw(); });
+  panel.addEventListener('keydown', e => { if (e.target.id === 'pvnewcat' && e.key === 'Enter') { e.preventDefault(); $('[data-pv=addcat]').click(); } });
   panel.addEventListener('input', e => { if (e.target.id === 'pvq') { query = e.target.value; const l = $('#pvlist'); if (l) l.innerHTML = listHtml(); return; } if (e.target.id !== 'pvvol') return; P.vol = +e.target.value; e.target.previousElementSibling.querySelector('output').textContent = `${P.vol} %`; keep(); level(); });
 }
