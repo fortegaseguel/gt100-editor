@@ -10,16 +10,21 @@ let files = [], chosen = '', short = f => f, onUse = () => {}, query = '', show 
 // Favoritas: se guardan en este equipo, por clave de captura.
 let favs; try { favs = new Set(JSON.parse(localStorage.favoritas || '[]')); } catch { favs = new Set(); }
 const saveFavs = () => { try { localStorage.favoritas = JSON.stringify([...favs]); } catch {} };
+const toggleFav = k => { try { favs = new Set(JSON.parse(localStorage.favoritas || '[]')); } catch {} favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); };
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** Las capturas que muestra la lista: busca por nombre y, si pides, solo favoritas. */
 // Categorías: la app propone una por el nombre del archivo; tú la cambias o creas las tuyas. '' = sin categoría a propósito.
 const BASE = ['Clean', 'Edge of breakup', 'Crunch', 'High gain', 'Lead'];
 let cats, mine; try { cats = JSON.parse(localStorage.categorias || '{}'); mine = JSON.parse(localStorage.categoriasPropias || '[]'); } catch { cats = {}; mine = []; }
 const saveCats = () => { try { localStorage.categorias = JSON.stringify(cats); localStorage.categoriasPropias = JSON.stringify(mine); } catch {} };
+/** Etiqueta una captura y lo guarda al instante. Queda a la vista aunque el filtro ya no la incluya. */
+const setCat = (k, v) => { try { cats = JSON.parse(localStorage.categorias || '{}'); mine = JSON.parse(localStorage.categoriasPropias || '[]'); } catch {} if (v && !BASE.includes(v) && !mine.includes(v)) mine.push(v); cats[k] = v; stay = k; saveCats(); };
+let stay = null;
+addEventListener('storage', e => { if (!/^(categorias|categoriasPropias|favoritas)$/.test(e.key)) return; try { cats = JSON.parse(localStorage.categorias || '{}'); mine = JSON.parse(localStorage.categoriasPropias || '[]'); favs = new Set(JSON.parse(localStorage.favoritas || '[]')); } catch {} redrawSala(); });
 const guess = n => { const s = ' ' + norm(n).replace(/[_.-]+/g, ' ') + ' '; return /edge|break ?up|\bebu\b/.test(s) ? 'Edge of breakup' : /clean|limpi|\bcln\b/.test(s) ? 'Clean' : /lead|\bld\b|solo/.test(s) ? 'Lead' : /hi(gh)? ?gain|\bhg\b|metal|djent/.test(s) ? 'High gain' : /crunch|\bcrn\b|drive|\bod\b/.test(s) ? 'Crunch' : ''; };
 export const catOf = k => k in cats ? cats[k] : guess(short(k));
 const allCats = () => [...new Set([...BASE, ...mine, ...files.map(catOf).filter(Boolean)])];
-const passes = f => show === 'all' || (show === 'fav' ? favs.has(f) : show === '' ? !catOf(f) : catOf(f) === show);
+const passes = f => show === 'all' || f === stay || (show === 'fav' ? favs.has(f) : show === '' ? !catOf(f) : catOf(f) === show);
 const shownList = () => { const w = norm(query).split(/\s+/).filter(Boolean); return files.filter(f => passes(f) && w.every(x => norm(short(f) + ' ' + catOf(f)).includes(x))); };
 const now = () => P.key && files.includes(P.key) ? P.key : chosen;
 
@@ -136,7 +141,7 @@ function listHtml() {
   return l.map(f => card(f, k)).join('');
 }
 function chipsHtml() {
-  const { nf, n } = counts(), opts = [['all', `Todas`, files.length], ['fav', '★ Favoritas', nf], ...allCats().filter(x => n(x) || mine.includes(x) || x === show).map(x => [x, x, n(x)]), ...(n('') ? [['', 'Sin categoría', n('')]] : [])];
+  const { nf, n } = counts(), opts = [['all', `Todas`, files.length], ['fav', '★ Favoritas', nf], ...allCats().filter(x => n(x) || mine.includes(x) || x === show).map(x => [x, x, n(x)]), ...(n('') || show === '' ? [['', 'Sin categoría', n('')]] : [])];
   return opts.map(([v, l, c]) => `<button role="radio" aria-checked="${show === v}" data-pvshow="${esc(v)}">${show === v ? '✓ ' : ''}${esc(l)} <span>${c}</span></button>`).join('');
 }
 function barHtml() {
@@ -144,12 +149,12 @@ function barHtml() {
   return `<div class="pvnow"><div class="pvnowtx"><small>Seleccionada${c ? ` · ${esc(c)}` : ''}${fav ? ' · ★ favorita' : ''}</small><b>${esc(short(k))}</b><span id="pvstate" role="status">${esc(stateText())}</span></div></div>
     <div class="pvprog" ${P.busy != null && !P.dry ? '' : 'hidden'}><i style="width:${Math.round((P.busy || 0) * 100)}%"></i></div>
     <div class="pvctl"><button data-pv="prev" aria-label="Captura anterior" ${files.length > 1 ? '' : 'disabled'}>⏮</button><button class="main pvbig" data-pv="play" aria-pressed="${P.playing}" aria-label="${P.playing ? 'Detener' : 'Escuchar'}">${P.playing ? '■' : '▶'}</button><button data-pv="next" aria-label="Captura siguiente" ${files.length > 1 ? '' : 'disabled'}>⏭</button><button class="pvdry" data-pv="dry" aria-pressed="${P.dry}">${P.dry ? '✓ ' : ''}Guitarra sola</button></div>
-    <details class="pvmore" ${spot ? 'open' : ''}><summary>Muestra y categoría</summary>
+    <div class="pvcat"><span id="pvcatl">Categoría${!(k in cats) && c ? ' <small>(propuesta por el nombre; tócala para confirmar)</small>' : ''}</span><div class="pvchips pvtags" role="radiogroup" aria-labelledby="pvcatl">${[...allCats(), ''].map(x => `<button role="radio" aria-checked="${x === c}" data-pvcat="${esc(x)}">${x === c ? '✓ ' : ''}${x ? esc(x) : 'Sin categoría'}</button>`).join('')}<button data-pv="newcat" aria-expanded="${newCat}">+ Nueva</button></div>
+      ${newCat ? `<div class="pvnew"><input id="pvnewcat" maxlength="30" placeholder="Nombre de la categoría" aria-label="Nombre de la nueva categoría" enterkeyhint="done"><button data-pv="addcat" class="main">Crear</button><button data-pv="nocat">Cancelar</button></div>` : ''}</div>
+    <details class="pvmore" ${spot ? 'open' : ''}><summary>Ajustes de la muestra</summary>
       <div class="ctl fit"><span>Guitarra grabada</span><div class="seg" role="radiogroup" aria-label="Guitarra grabada">${LOOPS.map(([id, t]) => `<button role="radio" aria-checked="${P.loop === id}" data-pvloop="${id}">${t}</button>`).join('')}</div></div>
       <div class="ctl fit"><span>Gabinete</span><div class="seg" role="radiogroup" aria-label="Gabinete">${CABS.map(([id, t]) => `<button role="radio" aria-checked="${P.cab === id}" data-pvcab="${id}">${t}</button>`).join('')}</div></div>
       <label class="ctl pvvol"><span>Volumen de la muestra: <output>${P.vol} %</output></span><input type="range" id="pvvol" min="0" max="100" value="${P.vol}"></label>
-      <div class="pvcat"><label for="pvcat">Categoría de esta captura</label><select id="pvcat">${['', ...allCats()].map(x => `<option value="${esc(x)}" ${x === c ? 'selected' : ''}>${x ? esc(x) : 'Sin categoría'}</option>`).join('')}<option value="__nueva__">+ Nueva categoría…</option></select>${!(k in cats) && c ? '<small>Propuesta por el nombre del archivo</small>' : ''}</div>
-      ${newCat ? `<div class="pvnew"><input id="pvnewcat" maxlength="30" placeholder="Nombre de la categoría" aria-label="Nombre de la nueva categoría"><button data-pv="addcat" class="main">Crear</button><button data-pv="nocat">Cancelar</button></div>` : ''}
     </details>
     <button class="main pvemular" data-pv="use">Emular esta captura</button>`;
 }
@@ -167,6 +172,7 @@ function redrawSala() {
   const q = document.activeElement?.id === 'pvq'; spot = more;
   d.querySelector('.pvchips').innerHTML = chipsHtml(); d.querySelector('#pvlist').innerHTML = listHtml(); d.querySelector('#pvbar').innerHTML = barHtml();
   if (s) s.scrollTop = top; if (q) $('#pvq').focus();
+  const on = d.querySelector('.pvscroll .pvchips [aria-checked=true]'), row = on?.parentElement; if (on) row.scrollLeft = Math.max(0, on.offsetLeft - row.offsetLeft - 40);
 }
 function openSala() { const d = sala(); d.innerHTML = salaHtml(); spot = null; d.showModal(); d.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'center' }); }
 function paint() {
@@ -177,18 +183,25 @@ function paint() {
   const b = d.querySelector('[data-pv=play]'); if (b) { b.textContent = P.playing ? '■' : '▶'; b.setAttribute('aria-pressed', P.playing); b.setAttribute('aria-label', P.playing ? 'Detener' : 'Escuchar'); }
   const k = now(); for (const c of d.querySelectorAll('.pvcard')) { const f = c.querySelector('[data-pvplay]').dataset.pvplay; if ((c.getAttribute('aria-current') === 'true') !== (f === k) || f === k) c.outerHTML = card(f, k); }
 }
-const pick = k => { P.key = k; P.error = ''; newCat = false; redrawSala(); if (P.playing) { swap(); render(); } };
+const pick = k => { addCat(); P.key = k; P.error = ''; newCat = false; redrawSala(); if (P.playing) { swap(); render(); } };
+/** Lo escrito como categoría nueva se guarda al crear, al pulsar Enter o al salir del campo: no se pierde. */
+function addCat() {
+  const i = $('#pvnewcat'), v = i?.value.trim().replace(/\s+/g, ' '); if (!v) return false; i.value = '';
+  setCat(now(), allCats().find(c => norm(c) === norm(v)) || v); newCat = false; redrawSala(); return true;
+}
 function listen(d) {
   d.addEventListener('click', e => {
-    if (e.target === d) return; const b = e.target.closest('[data-pv],[data-pvloop],[data-pvcab],[data-pvshow],[data-pvpick],[data-pvplay],[data-pvstar]'); if (!b) return; const x = b.dataset;
+    if (e.target === d) return; const b = e.target.closest('[data-pv],[data-pvloop],[data-pvcab],[data-pvshow],[data-pvpick],[data-pvplay],[data-pvstar],[data-pvcat]'); if (!b) return; const x = b.dataset;
     if (x.pv === 'close') d.close();
     if (x.pv === 'play') play(); if (x.pv === 'dry') { P.dry = !P.dry; redrawSala(); swap(); }
     if (x.pv === 'prev' || x.pv === 'next') { const l = shownList().length ? shownList() : files, i = l.indexOf(now()), n = l.length; pick(l[i < 0 ? 0 : (i + (x.pv === 'next' ? 1 : -1) + n) % n]); d.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' }); }
     if (x.pvplay) { if (x.pvplay === now() && P.playing) play(false); else { pick(x.pvplay); if (!P.playing) play(true); } }
     if (x.pvpick) pick(x.pvpick);
-    if (x.pvstar) { favs.has(x.pvstar) ? favs.delete(x.pvstar) : favs.add(x.pvstar); saveFavs(); redrawSala(); }
-    if (x.pvshow !== undefined) { show = x.pvshow; redrawSala(); }
-    if (x.pv === 'addcat') { const v = $('#pvnewcat').value.trim().replace(/\s+/g, ' '); if (!v) return $('#pvnewcat').focus(); const name = allCats().find(c => norm(c) === norm(v)) || v; if (!allCats().includes(name)) mine.push(name); cats[now()] = name; newCat = false; saveCats(); redrawSala(); }
+    if (x.pvstar) { toggleFav(x.pvstar); redrawSala(); }
+    if (x.pvshow !== undefined) { show = x.pvshow; stay = null; const l = shownList(); if (l.length && !l.includes(now())) { pick(l[0]); return d.querySelector('.pvscroll').scrollTop = 0; } redrawSala(); }
+    if (x.pvcat !== undefined) { setCat(now(), x.pvcat); newCat = false; redrawSala(); }
+    if (x.pv === 'newcat') { newCat = !newCat; redrawSala(); $('#pvnewcat')?.focus(); }
+    if (x.pv === 'addcat') { if (!addCat()) $('#pvnewcat')?.focus(); }
     if (x.pv === 'nocat') { newCat = false; redrawSala(); }
     if (x.pv === 'use') { const k = now(); P.key = null; d.close(); onUse(k); }
     if (x.pvloop) { P.loop = x.pvloop; keep(); t0 = null; if (P.playing && !pcm.has(want())) { stopSrc(); P.busy = 0; } redrawSala(); if (P.playing) loopAt(P.loop, SR).then(() => { swap(); render(); }); }
@@ -196,13 +209,13 @@ function listen(d) {
   });
   d.addEventListener('change', async e => {
     const t = e.target;
-    if (t.id === 'pvcat') { if (t.value === '__nueva__') { newCat = true; redrawSala(); $('#pvnewcat')?.focus(); return; } cats[now()] = t.value; newCat = false; saveCats(); redrawSala(); }
     if (t.id === 'pvup' && t.files.length) { const first = await upload([...t.files]); t.value = ''; if (first) { show = 'all'; query = ''; d.innerHTML = salaHtml(); pick(first); d.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'center' }); } }
   });
-  d.addEventListener('keydown', e => { if (e.target.id === 'pvnewcat' && e.key === 'Enter') { e.preventDefault(); $('[data-pv=addcat]').click(); } });
+  d.addEventListener('keydown', e => { if (e.target.id === 'pvnewcat' && e.key === 'Enter') { e.preventDefault(); addCat(); } });
+  d.addEventListener('focusout', e => { if (e.target.id === 'pvnewcat' && !e.relatedTarget?.closest?.('[data-pv=nocat],[data-pv=addcat]')) setTimeout(addCat); });
   d.addEventListener('input', e => { if (e.target.id === 'pvq') { query = e.target.value; d.querySelector('#pvlist').innerHTML = listHtml(); return; } if (e.target.id !== 'pvvol') return; P.vol = +e.target.value; e.target.previousElementSibling.querySelector('output').textContent = `${P.vol} %`; keep(); level(); });
   d.addEventListener('toggle', e => { if (e.target.classList?.contains('pvmore')) spot = e.target.open; }, true);
-  d.addEventListener('close', () => { const p = $('#previa'); if (p) p.outerHTML = previaHtml(files, chosen, short); });
+  d.addEventListener('close', () => { addCat(); stay = null; const p = $('#previa'); if (p) p.outerHTML = previaHtml(files, chosen, short); });
 }
 /** El ampli entrega cómo elegir una captura para emular y cómo cargar archivos nuevos. */
 export function watchPrevia(panel, use, load) {

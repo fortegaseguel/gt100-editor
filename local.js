@@ -106,12 +106,19 @@ function backup(slot, mem) {
 // ---- emular una captura NAM: se calcula en segundo plano, en este teléfono
 let calibration = null, profile = null, result = null, anchor = null, job = null, worker = null; const raw = {}, heard = () => recall('capturas', {});
 // El archivo original de cada captura, para escucharla antes: localStorage no alcanza, va en IndexedDB.
+// Copia de cada preset que abres o grabas, para abrirlo y editarlo sin pedalera.
+const copies = (mode, fn) => new Promise((ok, no) => { const r = indexedDB.open('gt100-presets', 1); r.onupgradeneeded = () => r.result.createObjectStore('p'); r.onerror = () => no(r.error); r.onsuccess = () => { const t = r.result.transaction('p', mode), q = fn(t.objectStore('p')); t.oncomplete = () => { r.result.close(); ok(q?.result); }; t.onerror = t.onabort = () => { r.result.close(); no(t.error); }; }; });
+const remember = (slot, patch) => demo ? null : copies('readwrite', s => s.put({ patch, date: Date.now() }, slot)).catch(() => {});
 const shelf = (mode, fn) => new Promise((ok, no) => { const r = indexedDB.open('gt100-capturas', 1); r.onupgradeneeded = () => r.result.createObjectStore('nam'); r.onerror = () => no(r.error); r.onsuccess = () => { const t = r.result.transaction('nam', mode), q = fn(t.objectStore('nam')); t.oncomplete = () => { r.result.close(); ok(q?.result); }; t.onerror = t.onabort = () => { r.result.close(); no(t.error); }; }; });
 function useProfile() { profile = calibration ? new Profile(calibration.samples) : null; listen(calibration?.guitar_curve); }
 const getter = mem => k => { const p = T.by[k]; return p.size === 1 ? mem[p.a] : mem[p.a] * 128 + mem[p.a + 1]; }, guess = mem => result ? estimate(getter(mem), profile, result.goal, anchor) : null;
 function keepSafe(k, v) { try { keep(k, v); } catch { throw new Error('No queda espacio en el teléfono. Quita alguna captura o respaldo.'); } }
-function look({ key, levels, dest, eq }) {
-  if (job && !job.done) throw new Error('Ya hay una búsqueda en curso.'); const an = heard()[key]; if (!an && !raw[key]) throw new Error('Esa captura ya no está. Cárgala de nuevo.');
+async function look({ key, levels, dest, eq }) {
+  if (job && !job.done) throw new Error('Ya hay una búsqueda en curso.'); const an = heard()[key];
+  // Las capturas de la biblioteca guardan su archivo en el teléfono: se lee de ahí si no está en memoria.
+  if (!an && !raw[key]) raw[key] = await shelf('readonly', s => s.get(key)).catch(() => undefined);
+  if (job && !job.done) throw new Error('Ya hay una búsqueda en curso.');
+  if (!an && !raw[key]) { delete raw[key]; throw new Error('No encuentro el archivo de esa captura en este teléfono. Cárgala de nuevo una vez y quedará guardada.'); }
   const mine = job = { id: Date.now(), kind: 'buscar', text: 'Preparando la captura...', progress: 0, done: false, error: null }, end = error => { mine.done = true; mine.error = error; worker?.terminate(); worker = null; };
   worker = new Worker(new URL('./trabajo.js', import.meta.url), { type: 'module' }); worker.onerror = () => end('No se pudo leer la captura en este teléfono.');
   worker.onmessage = ({ data: d }) => {
@@ -122,7 +129,9 @@ function look({ key, levels, dest, eq }) {
 }
 
 const A = {
-  async read({ slot = null, fresh = false }) { if (slot !== null) { const m = await pedal.read(base(slot)); return answer(m, { slot }); } const m = await pedal.read(); live = { ...m }; sounding = m; pedal.current = nameOf(m).padEnd(16); if (fresh) pedal.before = null; found = await locate(m); return answer(m, { slot: found }); },
+  async read({ slot = null, fresh = false }) { if (slot !== null) {
+    if (!link) { const c = await copies('readonly', s => s.get(slot)).catch(() => null); if (!c) throw new Error('La app todavía no recuerda ese preset. Ábrelo una vez con la pedalera conectada.'); return answer(whole(fromHex(c.patch)), { slot, copy: c.date }); }
+    const m = await pedal.read(base(slot)), a = answer(m, { slot }); remember(slot, a.patch); names[slot] = { name: nameOf(m), amp: ampOf(m) }; if (!demo) { const own = recall('nombres', {}); own[slot] = names[slot]; keep('nombres', own); } return a; } const m = await pedal.read(); live = { ...m }; sounding = m; pedal.current = nameOf(m).padEnd(16); if (fresh) pedal.before = null; found = await locate(m); return answer(m, { slot: found }); },
   /** Cómo están ahora los interruptores pedidos. Si mientras tanto cambió el preset, no dice nada. */
   async peek({ keys }) {
     if (!link || !live || scanning && keys.length > 8) return {}; const was = live, out = await pedal.look(keys), name = out && nameOf(live); if (!out) return {}; if (live !== was || pedal.current.trimEnd() !== name) return {};
@@ -138,7 +147,8 @@ const A = {
     pedal.before ??= { ...live }; if (d.length > 60) { const ps = new Set(d.map(k => k >> 8)); d = Object.keys(m).map(Number).filter(k => ps.has(k >> 8)); }
     try { await pedal.tweak(m, d); } catch (e) { live = null; throw e; } if (nameOf(live) !== nameOf(m)) { found = slot; sounding = null; } live = { ...live, ...m }; pedal.current = nameOf(m).padEnd(16); return { changed: d.length };
   },
-  async write({ slot, patch, expected }) { const m = whole(fromHex(patch)); let file; try { await pedal.write(slot, m, expected, old => file = backup(slot, old)); } catch (e) { if (e.page) names[slot] = { name: nameOf(e.page), amp: ampOf(e.page) }; throw e; } names[slot] = { name: nameOf(m), amp: ampOf(m) }; pages[slot] = Object.fromEntries(Object.entries(m).filter(([k]) => k < 128)); return { place: place(slot), backup: file }; },
+  async write({ slot, patch, expected }) { const m = whole(fromHex(patch)); let file; try { await pedal.write(slot, m, expected, old => file = backup(slot, old)); } catch (e) { if (e.page) names[slot] = { name: nameOf(e.page), amp: ampOf(e.page) }; throw e; } names[slot] = { name: nameOf(m), amp: ampOf(m) }; pages[slot] = Object.fromEntries(Object.entries(m).filter(([k]) => k < 128)); remember(slot, toHex(m)); return { place: place(slot), backup: file }; },
+  copies: async () => ({ slots: (await copies('readonly', s => s.getAllKeys()).catch(() => [])).map(Number) }),
   backups: () => ({ files: recall(key(), []).map(x => x.file) }), backup({ file }) { const x = recall(key(), []).find(x => x.file === file); if (!x) throw new Error('Ese respaldo no existe.'); return answer(whole(fromHex(x.patch))); },
   async export({ patch, format }) { const m = whole(fromHex(patch)); return new Response(format === 'tsl' ? toTsl(m) : toBytes(m)); },
   async import(file) { const raw = new Uint8Array(await file.arrayBuffer()); return { patches: (raw[0] === 0xF0 ? [fromSyx(raw)] : fromTsl(new TextDecoder().decode(raw))).map(m => answer(m)) }; },

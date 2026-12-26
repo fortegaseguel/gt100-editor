@@ -30,14 +30,14 @@ function drawFoot() {
   if (S.screen !== 'block' || !small.matches) return; const n = S.selected === 'amp' ? namNow() : null, j = n?.busy;
   const html = j ? `<button data-foot="back">Volver</button><div class="job" role="status"><b>Calculando${j.progress ? ` ${Math.round(j.progress * 100)} %` : '...'}</b><progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress></div>` : n ? `<button data-foot="back">Volver</button>${n.redo ? '<button class="main" data-foot="again">Recalcular opciones</button>' : n.pick?.on ? '<button class="main" data-foot="back">✓ Listo</button>' : n.pick ? `<button class="main" data-foot="use">Usar opción ${n.pick.n} (${n.pick.match} %)</button>` : ''}` : `${entry && snapshot() !== entry ? '<button data-foot="drop">Descartar cambios</button>' : ''}<button class="main" data-foot="back">✓ Listo</button>`;
   const el = $('#foot'); if (el.dataset.now !== html) { el.innerHTML = html; el.dataset.now = html; }
-  $('#topname').innerHTML = `<b>${esc(patchName() || '(sin nombre)')}</b><small>${!S.status.connected ? '✕ sin pedalera' : syncing ? 'sincronizando...' : S.solo.size ? '♪ SOLO' : S.live ? '✓ en vivo' : 'en vivo apagado'}</small>`;
+  $('#topname').innerHTML = `<b>${S.slot != null ? `<span class="tnum">${place(S.slot)}</span> ` : ''}${esc(patchName() || '(sin nombre)')}</b><small>${!S.status.connected ? '✕ sin pedalera' : syncing ? 'sincronizando...' : S.solo.size ? '♪ SOLO' : S.live ? '✓ en vivo' : 'en vivo apagado'}</small>`;
 }
 
 
 // ---- barra
 function drawBar() {
   const s = S.status, off = !s.connected || (s.job && !s.job.done && s.job.kind !== 'buscar'); const at = target ?? S.slot; $('#slot').textContent = at == null ? 'Sin posición' : place(at); $('#name').textContent = (target == null ? patchName() : S.names[target]?.name) || '(sin nombre)'; $('#dirty').hidden = target != null || !isDirty(); $('#prev').disabled = $('#next').disabled = off; offline();
-  $('#undo').disabled = !S.past.length; $('#redo').disabled = !S.future.length; $('#test').disabled = $('#write').disabled = off || s.readOnly || target != null; $('#back').hidden = !s.canUndo; $('#back').disabled = off; $('#livebox').hidden = !s.canUndo || s.readOnly;
+  $('#undo').disabled = !S.past.length; $('#redo').disabled = !S.future.length; $('#test').disabled = off || s.readOnly || target != null; $('#write').disabled = (off && s.connected) || s.readOnly || target != null; $('#write').textContent = s.connected ? 'WRITE' : 'Guardar borrador'; $('#back').hidden = !s.canUndo; $('#back').disabled = off; $('#livebox').hidden = !s.canUndo || s.readOnly;
   if (LOCAL) { const l = $('#link'); l.hidden = false; l.textContent = s.connected ? '✓ Conectado' : s.joining ? 'Conectando...' : 'Conectar'; l.classList.toggle('main', !s.connected); }
   if (LOCAL) { $('#livebox').hidden = !s.connected; $('#test').hidden = S.live && s.connected; } else if (!s.canUndo) S.live = false; $('#live').checked = S.live;
   const other = drafts().length; $('#pending').hidden = !other || (other === 1 && isDirty()); $('#pending').textContent = `Sin guardar: ${other}`; drawFoot();
@@ -130,24 +130,27 @@ async function poll() {
 // ---- presets: lista fija a la izquierda en pantallas anchas, ventana en el teléfono
 const wide = matchMedia('(min-width:1100px)');
 let bank = 'U', query = '', target = null, loading = false, wait;
+let copied = new Set(); const offRead = () => !S.status.connected && LOCAL;
+async function loadCopies() { if (!LOCAL) return; try { copied = new Set((await api('copies')).slots); if (!S.status.connected) S.names = { ...(await api('names')).names, ...S.names }; } catch {} drawSlots(); offline(); }
 function drawSlots() {
   const el = $('#slots'); if (!el) return; const from = bank === 'U' ? 0 : 200, q = query.toLowerCase(), now = target ?? S.slot; let html = '';
-  for (let i = from; i < from + 200; i++) { const n = S.names[i]; if (q && !`${place(i)} ${n?.name ?? ''} ${n?.amp ?? ''}`.toLowerCase().includes(q)) continue; html += `<button data-slot="${i}" ${i === now ? 'class="sel" aria-current="true"' : ''}><i>${place(i)}</i><span><b>${esc(n ? n.name || '(sin nombre)' : '...')}</b><small>${esc(n?.amp ?? '')}</small></span>${S.drafts[i] ? '<em class="edited">sin guardar</em>' : S.status.connected && i === S.status.place ? '<em>suena</em>' : ''}</button>`; }
+  for (let i = from; i < from + 200; i++) { const n = S.names[i]; if (q && !`${place(i)} ${n?.name ?? ''} ${n?.amp ?? ''}`.toLowerCase().includes(q)) continue; const away = offRead() && !copied.has(i) && !S.drafts[i]; html += `<button data-slot="${i}" ${i === now ? 'class="sel" aria-current="true"' : ''} ${away ? 'disabled' : ''}><i>${place(i)}</i><span><b>${esc(n ? n.name || '(sin nombre)' : '...')}</b><small>${esc(n?.amp ?? '')}</small></span>${S.drafts[i] ? '<em class="edited">sin guardar</em>' : S.status.connected && i === S.status.place ? '<em>suena</em>' : offRead() && copied.has(i) ? '<em>recordado</em>' : ''}</button>`; }
   el.innerHTML = html || '<p class="note">Nada coincide con la búsqueda.</p>';
 }
 const showSel = block => $('#slots .sel')?.scrollIntoView({ block });
-function offline() { const b = $('#offline'); if (!b) return; const on = !!S.status.connected; b.hidden = on; $('#now').disabled = !on; $('#slots').inert = !on; $('#slots').classList.toggle('away', !on); }
+function offline() { const b = $('#offline'); if (!b) return; const on = !!S.status.connected, some = LOCAL && copied.size; b.hidden = on; $('#now').disabled = !on; $('#slots').inert = !on && !some; $('#slots').classList.toggle('away', !on && !some);
+  const t = $('#offtext'); if (t) t.textContent = some ? `Sin pedalera puedes abrir y editar los ${copied.size} presets que la app recuerda (dicen «recordado»). Tus cambios quedan pendientes en su posición; al conectar, grábalos con WRITE.` : 'Conecta la pedalera para cargar sus presets. La app recuerda cada preset que abras, para editarlo después sin pedalera.'; }
 const done = () => { if (!wide.matches) $('#dialog').close(); };
 function fill(box) {
   box.innerHTML = `<div class="dhead"><h2>Presets</h2>${wide.matches ? '' : `<button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button>`}</div>
-    <div class="sources"><button id="now">Leer el que suena</button><label class="file">Abrir archivo<input type="file" id="import" accept="${LOCAL ? FILES : '.tsl,.syx'}" aria-label="Abrir un archivo .tsl o .syx"></label><button id="restore">Respaldos</button><button id="fresh">Nuevo</button><button id="clone" ${S.status.connected && !S.status.readOnly ? '' : 'disabled'}>Copiar este a otra posición</button></div>
-    <div id="offline" class="warn" hidden>Conecta la pedalera para cargar sus presets.${LOCAL ? ' <button id="link2" class="main">Conectar</button>' : ''}</div>
+    <div class="sources"><button id="now">Leer el que suena</button><label class="file">Abrir archivo<input type="file" id="import" accept="${LOCAL ? FILES : '.tsl,.syx'}" aria-label="Abrir un archivo .tsl o .syx"></label><button id="phone">Borradores${kept().length ? ` (${kept().length})` : ''}</button><button id="restore">Respaldos</button><button id="fresh">Nuevo</button><button id="clone" ${S.status.connected && !S.status.readOnly ? '' : 'disabled'}>Copiar este a otra posición</button></div>
+    <div id="offline" class="warn" hidden><span id="offtext">Conecta la pedalera para cargar sus presets.</span>${LOCAL ? ' <button id="link2" class="main">Conectar</button>' : ''}</div>
     <div class="seg tabs" role="tablist"><button role="tab" data-bank="U">Tuyos (U)</button><button role="tab" data-bank="P">De fábrica (P)</button></div>
     <input id="find" type="search" placeholder="Buscar por nombre o ampli" value="${esc(query)}" aria-label="Buscar preset"><div id="slots"></div>`;
   const tabs = () => box.querySelectorAll('[data-bank]').forEach(b => b.setAttribute('aria-selected', b.dataset.bank === bank));
-  tabs(); drawSlots(); offline(); box.querySelector('[data-close]')?.addEventListener('click', () => $('#dialog').close());
+  tabs(); drawSlots(); offline(); loadCopies(); box.querySelector('[data-close]')?.addEventListener('click', () => $('#dialog').close());
   const open = (name, b) => attempt(async () => { const r = await api(name); waiting = false; if (name === 'read') known = r.name; replace(r.patch, { slot: r.slot ?? null, saved: true }); done(); toast(`Abierto: ${r.name}.`); }, b);
-  $('#now').onclick = e => open('read', e.target); $('#fresh').onclick = e => open('blank', e.target); $('#clone').onclick = () => write(true); $('#restore').onclick = backups; $('#import').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
+  $('#now').onclick = e => open('read', e.target); $('#fresh').onclick = e => open('blank', e.target); $('#clone').onclick = () => write(true); $('#restore').onclick = backups; $('#phone').onclick = phoneList; $('#import').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
   if ($('#link2')) $('#link2').onclick = async () => (await local).connectDialog();
   $('#find').oninput = e => { query = e.target.value; drawSlots(); };
   box.querySelectorAll('[data-bank]').forEach(b => b.onclick = () => { bank = b.dataset.bank; tabs(); drawSlots(); $('#slots').scrollTop = 0; showSel('nearest'); });
@@ -164,7 +167,7 @@ async function load() {
   try { while (target != null && from !== target) { from = target; ok = await api('read', { slot: from }); } } catch (e) { ok = null; toast(e.message, 'bad'); }
   loading = false; target = null;
   waiting = false;
-  if (ok) { const mine = S.drafts[from]; replace(mine?.patch ?? ok.patch, mine ? { slot: from, base: ok.patch } : { slot: ok.slot ?? from, saved: true }); done(); toast(`Cargado: ${place(from)} ${mine ? patchName() + ', con tus cambios sin guardar' : ok.name}. ${S.live ? 'Ya suena en la pedalera.' : 'Para oírlo, pulsa Probar.'}`); } else { drawBar(); follow(); }
+  if (ok) { const mine = S.drafts[from]; replace(mine?.patch ?? ok.patch, mine ? { slot: from, base: ok.patch } : { slot: ok.slot ?? from, saved: true }); done(); toast(`Cargado: ${place(from)} ${mine ? patchName() + ', con tus cambios sin guardar' : ok.name}. ${ok.copy ? `Es la versión que la app recordaba (${when(ok.copy)}). Edítalo: al conectar la pedalera, grábalo con WRITE en ${place(from)}.` : S.live ? 'Ya suena en la pedalera.' : 'Para oírlo, pulsa Probar.'}`); if (!ok.copy) copied.add(from); } else { drawBar(); follow(); }
 }
 
 // ---- archivos y respaldos
@@ -173,6 +176,26 @@ function choose(title, note, rows, pick) { const d = dialog(`<div class="dhead">
 const isProfile = async f => LOCAL && /\.json$/i.test(f.name) && (await f.text()).includes('tonelab-gt100-perfil');
 const openFile = f => attempt(async () => { if (await isProfile(f)) { $('#dialog').close(); return useProfile(f); } const { patches } = await api('import', f); if (patches.length === 1) return take(patches[0]); choose('Elige un preset', '', patches.map(p => p.name || '(sin nombre)'), i => take(patches[i])); });
 const backups = () => attempt(async () => { const { files } = await api('backups'), old = LOCAL ? discarded() : []; choose('Respaldos', 'Lo que había en cada posición antes de guardar encima, y los cambios sin guardar que se descartaron.', [...old.map(x => x.file), ...files.map(f => f.replace(/\.syx$/, ''))], (i, b) => attempt(async () => take(i < old.length ? old[i] : await api('backup', { file: files[i - old.length] })), b)); });
+
+// ---- presets guardados en el teléfono: lo que editas sin pedalera, para grabarlo cuando la conectes
+const kept = () => { try { return JSON.parse(localStorage.enTelefono || '[]'); } catch { return []; } };
+const when = t => new Date(t).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
+function keepHere() {
+  const d = dialog(`<form><h2>Guardar borrador</h2><p class="note">${S.status.connected ? 'Queda como borrador en la app, aparte de la pedalera. No crea archivos.' : S.slot != null ? `Tus cambios en ${place(S.slot)} ya quedan pendientes en esa posición: al conectar la pedalera, pulsa WRITE para grabarlos. Si además quieres un borrador con nombre propio, guárdalo aquí.` : 'Sin pedalera no se puede grabar en la GT-100.'} Después lo abres en Presets → Borradores y, con la pedalera conectada, lo grabas con WRITE.</p><label class="ctl wide"><span>Nombre (hasta 16 letras, sin acentos ni ñ)</span><input id="kname" maxlength="16" value="${esc(patchName())}" autocomplete="off"></label><p class="note" id="ksame"></p><div class="form end"><button type="button" data-close>Cancelar</button><button class="main">Guardar borrador</button></div></form>`), f = $('#kname');
+  const same = () => { $('#ksame').textContent = kept().some(x => x.name === plain(f.value).trimEnd()) ? 'Ya tienes un borrador con ese nombre: se reemplaza.' : ''; }; same(); f.oninput = same; f.select();
+  d.querySelector('form').onsubmit = e => { e.preventDefault(); const name = plain(f.value).trimEnd(); if (!name) return f.focus(); if (name !== patchName()) setName(name);
+    const l = kept().filter(x => x.name !== name); l.unshift({ name, patch: toHex(), date: Date.now() });
+    try { localStorage.enTelefono = JSON.stringify(l); } catch { return toast('No queda espacio en el teléfono para guardar el borrador.', 'bad'); }
+    d.close(); toast(`Borrador guardado: ${name}. Con la pedalera conectada, ábrelo en Presets → Borradores y grábalo con WRITE.`); };
+}
+function phoneList() {
+  const draw = () => { const l = kept(); d.querySelector('.kept').innerHTML = l.map((x, i) => `<div class="krow"><button data-kopen="${i}"><b>${esc(x.name)}</b><small>Guardado el ${when(x.date)}</small></button><button data-kdel="${i}" aria-label="Borrar ${esc(x.name)}">Borrar</button></div>`).join('') || '<p class="note">Todavía no guardas borradores. Edita un preset sin pedalera y pulsa «Guardar borrador».</p>'; };
+  const d = dialog(`<div class="dhead"><h2>Borradores</h2><button class="icon" data-close aria-label="Cerrar">${icon('close', 18)}</button></div><p class="note">Presets que guardaste como borrador, por ejemplo sin pedalera. Quedan en la app, sin archivos. Abre uno y, con la pedalera conectada, grábalo en una posición con WRITE.</p><div class="form"><button id="keepnow">Guardar el que estoy editando como borrador</button></div><div class="list kept"></div>`);
+  draw(); $('#keepnow').onclick = keepHere;
+  d.querySelector('.kept').onclick = e => { const b = e.target.closest('button'); if (!b) return; const l = kept();
+    if (b.dataset.kopen) { const x = l[+b.dataset.kopen]; waiting = false; replace(x.patch, { slot: null }); d.close(); toast(`Abierto: ${x.name}. ${S.status.connected ? 'Para dejarlo en la pedalera, pulsa WRITE y elige la posición.' : 'Cuando conectes la pedalera, pulsa WRITE para grabarlo.'}`); }
+    if (b.dataset.kdel) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '¿Borrar? Toca otra vez'; return; } l.splice(+b.dataset.kdel, 1); localStorage.enTelefono = JSON.stringify(l); draw(); } };
+}
 
 // ---- nombre y WRITE
 function rename() {
@@ -264,7 +287,7 @@ async function start() {
   await loadTable(); const list = document.createElement('datalist'); list.id = 'targets'; list.innerHTML = T.targets.map(t => `<option value="${esc(t)}">`).join(''); document.body.append(list);
   watchControls(); watchPanel(); watchPedals(openBlock); watchList(); watchAmp(); watchDrag(); let draft = null; try { draft = JSON.parse(localStorage.draft || 'null'); } catch {}
   if (draft) { replace(draft.patch, { slot: draft.slot, first: true }); S.saved = draft.saved; } else { let r; try { r = await api('read'); } catch { r = await api('blank'); } replace(r.patch, { slot: r.slot ?? null, saved: true, first: true }); }
-  $('#chain .tile.sel')?.scrollIntoView({ inline: 'center', block: 'nearest' }); $('#open').onclick = library; $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1); $('#menu').onclick = menu; $('#rename').onclick = rename; $('#undo').onclick = undo; $('#redo').onclick = redo; $('#write').onclick = () => write(); $('#pending').onclick = pendingList;
+  $('#chain .tile.sel')?.scrollIntoView({ inline: 'center', block: 'nearest' }); $('#open').onclick = library; $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1); $('#menu').onclick = menu; $('#rename').onclick = rename; $('#undo').onclick = undo; $('#redo').onclick = redo; $('#write').onclick = () => S.status.connected ? write() : keepHere(); $('#pending').onclick = pendingList;
   $('#foot').onclick = e => { const f = e.target.closest('[data-foot]')?.dataset.foot; if (f === 'back') closeBlock(); if (f === 'use') $('#use')?.click(); if (f === 'again') $('#again')?.click(); if (f === 'drop') { const was = JSON.parse(entry); closeBlock(); replace(toHex(was)); toast('Cambios de este bloque descartados.'); } };
   document.addEventListener('usada', closeBlock); $('#list').onclick = e => { const f = e.target.closest('[data-flip]'), o = e.target.closest('[data-open]'); if (f?.dataset.flip === 'amp') flipAmp(); else if (f) { const sw = switchOf(+f.dataset.flip); edit({ [sw]: get(sw) ? 0 : 1 }); } else if (o) openBlock(o.dataset.open === 'amp' ? 'amp' : +o.dataset.open); };
   if (LOCAL) { $('#link').onclick = async () => (await local).connectDialog(); (APP ? Promise.resolve() : renew()).finally(() => local.then(l => l.auto())); watchSwitches(); }
