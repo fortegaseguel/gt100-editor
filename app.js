@@ -1,6 +1,7 @@
 // Arranque, barra superior, biblioteca, carga de prueba y WRITE.
 import { $, S, T, LOCAL, FILES, local, state, api, loadTable, onChange, changed, replace, markSaved, isDirty, undo, redo, patchName, place, toast, attempt, dialog, esc, toHex, setName, get, word, edit, alike, fromHex, snapshot } from './nucleo.js';
 import { icon, GROUPS, OWN, FX, fxInfo, BLOCKS } from './iconos.js';
+import { tuner } from './afinador.js';
 import { drawChain, watchDrag, wasDrag, assign, switchOf, drawList, watchList, soloed, flipAmp, pressKind, flip } from './cadena.js';
 import { watchControls, closePop } from './controles.js';
 import { drawPanel, watchPanel } from './panel.js';
@@ -25,7 +26,7 @@ export function openBlock(id) {
   S.selected = id; if (small.matches && S.screen !== 'block') { entry = snapshot(); chainAt = scrollY; history.pushState({ block: 1 }, ''); screen('block'); } drawChain(); drawPanel(); drawFoot(); if (small.matches) scrollTo(0, 0);
 }
 const closeBlock = () => S.screen === 'block' && history.back();
-addEventListener('popstate', () => { if (S.screen !== 'block') return; screen('chain'); entry = null; closePop(); quiet(); drawChain(); drawList(); scrollTo(0, chainAt); });
+addEventListener('popstate', () => { if (S.screen !== 'block') return; screen('chain'); entry = null; closePop(); quiet(); drawChain(); drawList(); scrollTo(0, chainAt); requestAnimationFrame(() => { drawChain(); scrollTo(0, chainAt); }); });
 function drawFoot() {
   if (S.screen !== 'block' || !small.matches) return; const n = S.selected === 'amp' ? namNow() : null, j = n?.busy;
   const html = j ? `<button data-foot="back">Volver</button><div class="job" role="status"><b>Calculando${j.progress ? ` ${Math.round(j.progress * 100)} %` : '...'}</b><progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress></div>` : n ? `<button data-foot="back">Volver</button>${n.redo ? '<button class="main" data-foot="again">Recalcular opciones</button>' : n.pick?.on ? '<button class="main" data-foot="back">✓ Listo</button>' : n.pick ? `<button class="main" data-foot="use">Usar opción ${n.pick.n} (${n.pick.match} %)</button>` : ''}` : `${entry && snapshot() !== entry ? '<button data-foot="drop">Descartar cambios</button>' : ''}<button class="main" data-foot="back">✓ Listo</button>`;
@@ -281,7 +282,7 @@ if (APP) globalThis.__back = () => { const d = $('#dialog'); if (d.open) { d.clo
 
 // ---- arranque
 async function start() {
-  $('#undo').innerHTML = icon('undo', 20); $('#redo').innerHTML = icon('redo', 20); $('#menu').innerHTML = icon('save', 20); $('#config').innerHTML = icon('gear', 20); $('#config').hidden = !LOCAL; $('#config').onclick = settings; $('#pencil').innerHTML = icon('pencil', 18); $('#prev').innerHTML = icon('left', 22); $('#next').innerHTML = icon('right', 22); $('#listicon').innerHTML = icon('list', 18); dock(); wide.addEventListener('change', dock);
+  $('#undo').innerHTML = icon('undo', 20); $('#redo').innerHTML = icon('redo', 20); $('#menu').innerHTML = icon('save', 20); $('#config').innerHTML = icon('gear', 20); $('#tuner').innerHTML = icon('fork', 20) + 'Afinador'; $('#tuner').hidden = !LOCAL; $('#tuner').onclick = tuner; $('#config').hidden = !LOCAL; $('#config').onclick = settings; $('#pencil').innerHTML = icon('pencil', 18); $('#prev').innerHTML = icon('left', 22); $('#next').innerHTML = icon('right', 22); $('#listicon').innerHTML = icon('list', 18); dock(); wide.addEventListener('change', dock);
   if (history.state?.block) history.replaceState(null, ''); screen('chain'); small.addEventListener('change', () => { screen('chain'); drawList(); drawPanel(); }); $('#backicon').innerHTML = icon('left', 20); $('#toChain').onclick = closeBlock; S.live = LOCAL && localStorage.vivo !== 'no';
   try { S.drafts = JSON.parse(localStorage.pendientes || '{}') || {}; } catch {}
   await loadTable(); const list = document.createElement('datalist'); list.id = 'targets'; list.innerHTML = T.targets.map(t => `<option value="${esc(t)}">`).join(''); document.body.append(list);

@@ -73,3 +73,4 @@ dialog.sala[open]{display:flex;flex-direction:column;padding:0;width:min(720px,1
 .load+.pvemular{margin-top:12px}
 #topname .tnum{font-variant-numeric:tabular-nums;border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-right:2px;font-weight:650;color:var(--main)}
 .kept{display:grid;gap:6px;margin-top:10px}.krow{display:flex;gap:6px}.krow [data-kopen]{flex:1;display:grid;text-align:left;gap:2px}.krow [data-kdel]{flex:none}
+dialog.tuner .tunerbox{display:grid;gap:12px;justify-items:center;text-align:center;padding:10px 0}.tfork{display:grid;place-items:center;width:110px;height:110px;border-radius:50%;background:var(--main);color:var(--ink)}.tout{width:100%;min-height:58px;font-size:18px;font-weight:700}.tunerbox [data-fix]{width:100%}.tsel button:disabled{opacity:.55}

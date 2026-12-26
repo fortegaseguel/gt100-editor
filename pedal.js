@@ -39,6 +39,8 @@ export class Pedal {
   /** Un pedido a la vez: las respuestas no se mezclan. */
   talk(work) { const run = this.queue.then(() => { if (!this.link) throw new Error('Sin conexión con la pedalera. Pulsa Conectar.'); return work(); }); this.queue = run.catch(() => {}); return run; }
 
+  /** Envía un controlador (CC) por el canal en que escucha la GT-100 (SYSTEM: MIDI SETTING: RX CHANNEL, que solo se lee). */
+  control(n, v) { return this.talk(async () => { if (this.rx == null) { const r = await this.ask([0, 2, 0, 0], 1); this.rx = r?.[0] ?? 0; } if (!this.link) throw new Error('Se cortó la conexión con la pedalera.'); await this.link.send([0xB0 | this.rx & 15, n & 127, v & 127]); }); }
   async emit(command, address, data) {
     const slot = address[0] * 256 + address[1]; if (command !== ASK && !(command === SET && (slot === 0x6000 || (slot >= 0x1000 && slot <= 0x1147) || ofFeet(address, data)))) throw new Error('Escritura bloqueada: solo se permite el patch temporal, los patches U y el modo de los pedales.');
     if (!this.link) throw new Error('Se cortó la conexión con la pedalera.'); await this.link.send(sysex(command, address, data));

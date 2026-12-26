@@ -129,6 +129,7 @@ async function look({ key, levels, dest, eq }) {
 }
 
 const A = {
+  async control({ n, v }) { if (!link) throw new Error('Conecta la pedalera.'); await pedal.control(n, v); return {}; },
   async read({ slot = null, fresh = false }) { if (slot !== null) {
     if (!link) { const c = await copies('readonly', s => s.get(slot)).catch(() => null); if (!c) throw new Error('La app todavía no recuerda ese preset. Ábrelo una vez con la pedalera conectada.'); return answer(whole(fromHex(c.patch)), { slot, copy: c.date }); }
     const m = await pedal.read(base(slot)), a = answer(m, { slot }); remember(slot, a.patch); names[slot] = { name: nameOf(m), amp: ampOf(m) }; if (!demo) { const own = recall('nombres', {}); own[slot] = names[slot]; keep('nombres', own); } return a; } const m = await pedal.read(); live = { ...m }; sounding = m; pedal.current = nameOf(m).padEnd(16); if (fresh) pedal.before = null; found = await locate(m); return answer(m, { slot: found }); },

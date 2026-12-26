@@ -33,13 +33,16 @@ function ampTile() {
   const used = usedSides(), half = c => { const live = used.includes(c), on = get(`PREAMP ${c}: ON/OFF`); return `<span class="half ${live && on ? '' : 'idle'}"><i>${c}</i><span><b>${esc(word(`PREAMP ${c}: TYPE`))}</b><small>${!live ? 'sin uso' : on ? esc(word(`PREAMP ${c}: SP TYPE`)) : 'OFF'}</small></span></span>`; };
   return `<button class="tile amp k-amp ${S.selected === 'amp' ? 'sel' : ''}" data-id="amp" data-open="amp" aria-pressed="${S.selected === 'amp'}" aria-label="Ampli, canales A y B">${half('A')}<span class="mid">${icon('amp', 26)}<em>${used === 'AB' ? `A + B ${word('MIXER: CH.A/B BALANCE')}` : 'Canal ' + used}</em></span>${half('B')}</button>`;
 }
+// Dónde dejaste la cadena: oculta (al editar un bloque) el navegador la pierde, así que se recuerda aparte.
+let chainLeft = 0;
 export function drawChain() {
-  const p = parts(), el = $('#chain'), used = usedSides(), left = el.querySelector('.scroll')?.scrollLeft ?? 0, next = p.after[0] ?? 'end', lane = (c, ids, end, side) => `<div class="lane ${c} ${side} ${used.includes(c.toUpperCase()) ? '' : 'idle'}">${row(ids, end, c)}</div>`;
+  const p = parts(), el = $('#chain'), used = usedSides(), left = chainLeft, next = p.after[0] ?? 'end', lane = (c, ids, end, side) => `<div class="lane ${c} ${side} ${used.includes(c.toUpperCase()) ? '' : 'idle'}">${row(ids, end, c)}</div>`;
   el.innerHTML = `<div class="scroll"><div class="line"><span class="end">${icon('in', 22)}<small>IN</small></span><div class="serie">${row(p.before, DIV, 's')}</div>
     <div class="fork" data-group><span class="node" aria-hidden="true">${icon('split', 20)}</span>${lane('a', p.a[0], p.united ? A : MID, 'l')}${lane('b', p.b[0], p.united ? B : MIX, 'l')}${p.united ? ampTile() : `<button class="join" id="join">Unir el ampli<br>en un bloque</button>`}${lane('a', p.a[1], MID, 'r')}${lane('b', p.b[1], MIX, 'r')}<span class="node out" aria-hidden="true">${icon('merge', 20)}</span></div>
     <div class="serie">${row(p.after, 'end', 's')}</div><button class="tile k-util out ${S.selected === 'patch' ? 'sel' : ''}" data-open="patch" aria-label="Salida y ajustes del patch. Patch Level ${esc(show(T.by['PATCH LEVEL']))}"><span class="pic">${icon('out', 30)}</span><b>OUT</b><small>Patch ${esc(show(T.by['PATCH LEVEL']))}</small></button></div></div>
     <div class="under"><button id="add">${icon('plus', 18)} Agregar efecto</button><button data-open="pedals" class="${S.selected === 'pedals' ? 'sel' : ''}">${icon('pedal', 18)} Pedales y asignaciones</button><span class="hint">Toca un bloque para encenderlo o apagarlo. Mantenlo presionado para abrirlo; para moverlo, mantenlo y arrástralo.</span></div>`;
-  el.querySelector('.scroll').scrollLeft = left;
+  const sc = el.querySelector('.scroll'); sc.scrollLeft = left; sc.onscroll = () => { if (sc.offsetParent) chainLeft = sc.scrollLeft; };
+  if (!sc.offsetParent) requestAnimationFrame(() => { if (sc.isConnected && sc.offsetParent) sc.scrollLeft = chainLeft; });
   if ($('#join')) $('#join').onclick = () => setChain(united(chain()));
 }
 // ---- bypass del ampli: apaga A y B, y al volver enciende los que estaban encendidos

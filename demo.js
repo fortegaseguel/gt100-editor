@@ -11,7 +11,8 @@ export class Demo {
   }
   mem([a, b]) { if (a === 0x60) return this.temp; if (a === 0 && b === 0) return this.system; const i = (a & 15) * 128 + b, k = a * 128 + b; return (a >> 4 === 1 || a >> 4 === 2) && i < 200 ? this.slots[k] ??= this.make(i) : null; }
   async send(m) {
-    const where = [m[7], m[8]], page = m[9], lo = m[10], mem = this.mem(where); if (m.length > this.limit) return;
+    if (m[0] !== 0xF0) { (this.controls ??= []).push([...m]); return; }  // controladores (CC): se anotan
+    const where = [m[7], m[8]], page = m[9], lo = m[10], mem = this.mem(where); if (m.length > this.limit || !mem) return;
     if (m[6] === 0x12) { if (where[0] >> 4 === 2) throw new Error('posición de fábrica'); if (page === 7 && lo > 0x20 && lo < 0x34) throw new Error('cadena partida'); this.writes.push(where.join()); m.slice(11, -2).forEach((v, i) => { if (page * 256 + lo + i !== this.drop) mem[page * 256 + lo + i] = v; }); return; }
     const n = m[13] * 128 + m[14], keys = []; for (let i = lo; i < Math.min(128, lo + n); i++) if (page * 256 + i in mem) keys.push(i); if (!keys.length) return;
     const r = sysex(0x12, [...where, page, keys[0]], keys.map(i => mem[page * 256 + i])); r[2] = 0; if (r.length <= this.limit) setTimeout(() => this.onmessage(r), 3);
