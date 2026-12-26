@@ -105,6 +105,8 @@ function backup(slot, mem) {
 
 // ---- emular una captura NAM: se calcula en segundo plano, en este teléfono
 let calibration = null, profile = null, result = null, anchor = null, job = null, worker = null; const raw = {}, heard = () => recall('capturas', {});
+// El archivo original de cada captura, para escucharla antes: localStorage no alcanza, va en IndexedDB.
+const shelf = (mode, fn) => new Promise((ok, no) => { const r = indexedDB.open('gt100-capturas', 1); r.onupgradeneeded = () => r.result.createObjectStore('nam'); r.onerror = () => no(r.error); r.onsuccess = () => { const t = r.result.transaction('nam', mode), q = fn(t.objectStore('nam')); t.oncomplete = () => { r.result.close(); ok(q?.result); }; t.onerror = t.onabort = () => { r.result.close(); no(t.error); }; }; });
 function useProfile() { profile = calibration ? new Profile(calibration.samples) : null; listen(calibration?.guitar_curve); }
 const getter = mem => k => { const p = T.by[k]; return p.size === 1 ? mem[p.a] : mem[p.a] * 128 + mem[p.a + 1]; }, guess = mem => result ? estimate(getter(mem), profile, result.goal, anchor) : null;
 function keepSafe(k, v) { try { keep(k, v); } catch { throw new Error('No queda espacio en el teléfono. Quita alguna captura o respaldo.'); } }
@@ -143,9 +145,10 @@ const A = {
   captures: () => ({ files: [...new Set([...Object.keys(raw), ...Object.keys(heard())])] }), view: () => ({ view: result?.view ?? null }), estimate: ({ patch }) => ({ estimate: guess(fromHex(patch)) }), search: look,
   async upload(file) {
     const text = await file.text(); let m; try { m = JSON.parse(text); } catch { throw new Error(/\.wav$/i.test(file.name) ? 'Ese archivo es un gabinete (IR), no un ampli. Elige una captura .nam.' : 'Ese archivo no es una captura NAM (.nam).'); }
-    extract(m); const key = 'telefono/' + file.name.replaceAll('/', ' '), all = heard(); delete all[key]; keepSafe('capturas', all); raw[key] = text; return { key };
+    extract(m); const key = 'telefono/' + file.name.replaceAll('/', ' '), all = heard(); delete all[key]; keepSafe('capturas', all); raw[key] = text; await shelf('readwrite', s => s.put(text, key)).catch(() => {}); return { key };
   },
-  forget({ key }) { if (job && !job.done) throw new Error('Espera a que termine la búsqueda.'); const all = heard(); delete all[key]; delete raw[key]; keep('capturas', all); if (result?.view.capture === key) { result = anchor = null; keep('calco', null); } return {}; },
+  async capture({ key }) { const text = raw[key] ?? await shelf('readonly', s => s.get(key)).catch(() => null); if (!text) throw new Error('para escucharla, vuelve a cargar el archivo .nam'); return { text }; },
+  forget({ key }) { if (job && !job.done) throw new Error('Espera a que termine la búsqueda.'); shelf('readwrite', s => s.delete(key)).catch(() => {}); const all = heard(); delete all[key]; delete raw[key]; keep('capturas', all); if (result?.view.capture === key) { result = anchor = null; keep('calco', null); } return {}; },
   async profile({ file, remove }) {
     let next = null; if (!remove) { let d; try { d = JSON.parse(await file.text()); } catch {} const s = d?.calibration?.samples; if (d?.format !== 'tonelab-gt100-perfil' || !s || !Object.keys(s).length) throw new Error('Ese archivo no es un perfil de calibración de ToneLab.'); if (d.bands_hz?.length !== T.calco.bands.length || Object.values(s).some(x => x.curve?.length !== T.calco.bands.length)) throw new Error('El perfil usa otras bandas de frecuencia.'); next = { samples: s, guitar_curve: d.calibration.guitar_curve ?? null }; }
     keepSafe('perfil', next); calibration = next; anchor = null; useProfile(); return { profile: profile?.summary ?? '' };

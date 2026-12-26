@@ -7,6 +7,7 @@ import { movers } from './panel.js';
 import { pedalBox, realign } from './pedales.js';
 import { Ear, available } from './oido.js';
 import { drawChart, boosted } from './curvas.js';
+import { previaHtml, watchPrevia, stop as stopPrevia } from './previa.js';
 
 let tab = 'manual', files = null, form = { key: '', dest: 'ANY', eq: false, levels: [0, 0, 0, 0] }, picked = 0, slotPick = 'A', before = null, change = '', usedProfile, heard = null;
 export const ampForm = () => form, lastChange = () => change;
@@ -60,7 +61,7 @@ const job = () => S.status.job, running = k => job() && !job().done && (!k || jo
 const short = f => f.split('/').slice(1).join('/').replace(/\.(nam|wav)$/i, ''), DEST = [['ANY', 'Automático'], ['A', 'Solo canal A'], ['B', 'Solo canal B'], ['AB', 'Mezcla A + B']];
 function nam() {
   const v = S.view, j = job(), busy = running(), mine = v && v.capture === form.key, some = files?.length;
-  return `<div class="form load"><label class="file ${some ? '' : 'main'}">${icon('plus', 18)} Cargar captura<input type="file" id="upload" accept="${LOCAL ? FILES : '.nam'}" ${busy ? 'disabled' : ''} aria-label="Cargar una captura NAM"></label>${some ? `<label class="ctl wide"><span>Captura NAM</span><select id="cap" ${busy ? 'disabled' : ''}>${files.map(f => `<option value="${esc(f)}" ${f === form.key ? 'selected' : ''}>${esc(short(f))}</option>`).join('')}</select></label>` : ''}</div>
+  return `<div class="form load"><label class="file ${some ? '' : 'main'}">${icon('plus', 18)} Cargar captura<input type="file" id="upload" accept="${LOCAL ? FILES : '.nam'}" ${busy ? 'disabled' : ''} aria-label="Cargar una captura NAM"></label>${some ? `<label class="ctl wide"><span>Captura NAM</span><select id="cap" ${busy ? 'disabled' : ''}>${files.map(f => `<option value="${esc(f)}" ${f === form.key ? 'selected' : ''}>${esc(short(f))}</option>`).join('')}</select></label>` : ''}</div>${some ? previaHtml(files, form.key, short) : ''}
     ${some ? '' : `<p class="note">${files === null ? 'Buscando tus capturas...' : 'Carga una captura .nam (por ejemplo, de TONE3000). La app la escucha y te propone los dos ajustes de la GT-100 que más se le parecen.'}${LOCAL ? ' La captura no sale de este teléfono.' : ''}</p>`}
     ${j && (busy || j.error) ? `<div class="job" role="status"><b>${esc(j.error || j.text)}</b>${busy ? `<progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress>${j.kind === 'medir' ? `<button id="stopjob">Detener</button>` : ''}` : ''}</div>` : ''}
     ${mine ? `${change && !busy ? `<p class="change" role="status">${esc(change)}</p>` : ''}${busy ? '<p class="note">Lo de abajo es el resultado anterior. Se actualiza al terminar.</p>' : ''}<div class="${busy ? 'stale' : ''}">${results(v, busy, S.status.readOnly)}</div>` : ''}${some ? tuning(busy, mine) : ''}`;
@@ -174,9 +175,10 @@ export function watchAmp() {
   const p = $('#panel'), redraw = () => changed('panel');
   const look = b => { if (!form.key) return redraw(); return attempt(async () => { keep(); const was = S.view?.capture === form.key ? { key: form.key, match: S.view.options[0].match, eq: S.view.eq, profile: usedProfile } : null; const again = heard !== null && base !== null; await api('search', form); replay = again; before = was; usedProfile = S.status.profile; change = ''; S.status.job = { kind: 'buscar', text: 'Preparando...', done: false }; redraw(); }, b); };
   research = look;
+  watchPrevia(p, k => { form.key = k; look(); });
   p.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || ear && b.id !== 'earstop') return; const d = b.dataset;
-    if (d.tab) { tab = d.tab; quiet(); redraw(); if (tab === 'nam' && !files) loadFiles().then(redraw); }
+    if (d.tab) { tab = d.tab; quiet(); if (tab !== 'nam') stopPrevia(); redraw(); if (tab === 'nam' && !files) loadFiles().then(redraw); }
     if (d.side) edit({ 'DIVIDER: MODE': +(d.side === 'AB'), ...(d.side === 'AB' ? { 'PREAMP A: ON/OFF': 1, 'PREAMP B: ON/OFF': 1 } : { 'DIVIDER: CH SELECT': +(d.side === 'B'), [`PREAMP ${d.side}: ON/OFF`]: 1 }) });
     if (d.dest) { form.dest = d.dest; look(b); } if (d.pick) { picked = +d.pick; redraw(); attempt(() => choose(picked)); } if (d.slot) { slotPick = d.slot; redraw(); if (heard !== null) attempt(() => choose(picked)); }
     if (b.id === 'level') match(); if (b.id === 'earstop') { ear.stop = true; b.disabled = true; }

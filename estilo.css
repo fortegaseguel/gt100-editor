@@ -55,3 +55,4 @@ input[type=range]{touch-action:pan-y}.volume .note{margin:6px 0 0}
 .joint label+label{margin-top:12px}
 .tile.armed{transform:scale(1.05);outline:2px solid #fff;outline-offset:2px}
 .tile.out{cursor:pointer}
+.previa .pvname{display:flex;align-items:center;gap:10px;margin:6px 0 10px}.previa .pvname b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px}.previa .pvname button{min-width:44px}.previa [data-pv=dry][aria-pressed=true]{background:#fff;color:#111;font-weight:650}.previa .pvstate{min-height:1.4em}.previa .ctl{margin-top:10px}.previa .pvvol{display:grid;gap:4px;max-width:420px}.previa .pvvol input{width:100%}
