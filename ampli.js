@@ -157,6 +157,13 @@ export function drawAmp() {
 }
 
 const keep = () => { try { localStorage.nam = JSON.stringify(form); } catch {} };
+/** Carga varios archivos; devuelve la clave del primero que entró. */
+async function uploadAll(list) {
+  let first = '', n = 0; const bad = [];
+  for (const f of list) { try { const r = await api('upload?name=' + encodeURIComponent(f.name), f); first ||= r.key; n++; } catch (e) { bad.push(`${f.name}: ${e.message}`); } }
+  await loadFiles(); if (bad.length && !n) throw new Error(bad[0]);
+  toast(`${n === 1 ? 'Captura cargada' : `${n} capturas cargadas`}. Escúchalas en la Sala de escucha y elige cuál emular.${bad.length ? ` ${bad.length} con error: ${bad[0]}` : ''}`); return first;
+}
 export async function loadFiles() { try { files = (await api('captures')).files.filter(f => /\.nam$/i.test(f)); } catch { files = []; } if (!files.includes(form.key)) form.key = files[0] || ''; }
 export async function loadView() { const v = (await api('view')).view; S.view = v; picked = 0; heard = null; change = ''; result = ''; if (v && before?.key === v.capture) { const now = Math.round(v.options[0].match), old = Math.round(before.match), what = before.eq !== v.eq ? (v.eq ? 'Con la corrección de EQ' : 'Sin la corrección de EQ') : 'Con este cambio'; change = before.profile !== undefined && before.profile !== S.status.profile ? (S.status.profile ? `Recalculado con las mediciones de tu GT-100: ${now} %. Antes decía ${old} %, con el modelo aproximado. El número nuevo es más confiable.` : `Recalculado sin tu perfil: ${now} %. Es menos confiable que el ${old} % de antes.`) : now === old ? `${what}: el mejor match sigue en ${now} %.` : `${what}: el mejor match pasó de ${old} % a ${now} % (${now > old ? '+' : '−'}${Math.abs(now - old)} puntos).`; } before = null; if (v) { form = { key: v.capture, dest: v.dest, eq: v.eq, levels: [...v.boost] }; slotPick = v.dest === 'B' ? 'B' : 'A'; } resume(); if (replay) { replay = false; if (v && heard === null && base !== null) await choose(0).catch(() => {}); } await estimate(); }
 let research = () => {}, replay = false;
@@ -176,7 +183,7 @@ export function watchAmp() {
   const look = b => { if (!form.key) return redraw(); return attempt(async () => { keep(); const was = S.view?.capture === form.key ? { key: form.key, match: S.view.options[0].match, eq: S.view.eq, profile: usedProfile } : null; const again = heard !== null && base !== null; await api('search', form); replay = again; before = was; usedProfile = S.status.profile; change = ''; S.status.job = { kind: 'buscar', text: 'Preparando...', done: false }; redraw(); }, b); };
   research = look;
   const relook = b => S.view?.capture === form.key ? look(b) : (keep(), redraw());
-  watchPrevia(p, k => { form.key = k; look(); });
+  watchPrevia(p, k => { form.key = k; look(); }, async list => { const k = await uploadAll(list).catch(e => { toast(e.message, 'bad'); return ''; }); redraw(); return k; });
   p.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || ear && b.id !== 'earstop') return; const d = b.dataset;
     if (d.tab) { tab = d.tab; quiet(); if (tab !== 'nam') stopPrevia(); redraw(); if (tab === 'nam' && !files) loadFiles().then(redraw); }
@@ -208,6 +215,6 @@ export function watchAmp() {
   p.addEventListener('change', e => {
     const x = e.target; if (x.id === 'cap') { form.key = x.value; keep(); redraw(); } if (x.id === 'useeq') { form.eq = x.checked; relook(); } if (x.dataset.boost) redraw();
     if (x.id === 'profile' && x.files[0]) attempt(() => useProfile(x.files[0]));
-    if (x.id === 'upload' && x.files[0]) attempt(async () => { let first = '', n = 0; const bad = []; for (const f of x.files) { try { const r = await api('upload?name=' + encodeURIComponent(f.name), f); first ||= r.key; n++; } catch (e) { bad.push(`${f.name}: ${e.message}`); } } await loadFiles(); if (first) form.key = first; keep(); redraw(); if (bad.length && !n) throw new Error(bad[0]); toast(`${n === 1 ? 'Captura cargada' : `${n} capturas cargadas`}. Escúchalas y, cuando elijas una, pulsa Emular esta captura.${bad.length ? ` ${bad.length} con error: ${bad[0]}` : ''}`); });
+    if (x.id === 'upload' && x.files[0]) attempt(async () => { const first = await uploadAll([...x.files]); if (first) form.key = first; keep(); redraw(); });
   });
 }

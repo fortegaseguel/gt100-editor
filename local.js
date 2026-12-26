@@ -142,7 +142,7 @@ const A = {
   backups: () => ({ files: recall(key(), []).map(x => x.file) }), backup({ file }) { const x = recall(key(), []).find(x => x.file === file); if (!x) throw new Error('Ese respaldo no existe.'); return answer(whole(fromHex(x.patch))); },
   async export({ patch, format }) { const m = whole(fromHex(patch)); return new Response(format === 'tsl' ? toTsl(m) : toBytes(m)); },
   async import(file) { const raw = new Uint8Array(await file.arrayBuffer()); return { patches: (raw[0] === 0xF0 ? [fromSyx(raw)] : fromTsl(new TextDecoder().decode(raw))).map(m => answer(m)) }; },
-  captures: () => ({ files: [...new Set([...Object.keys(raw), ...Object.keys(heard())])] }), view: () => ({ view: result?.view ?? null }), estimate: ({ patch }) => ({ estimate: guess(fromHex(patch)) }), search: look,
+  captures: async () => ({ files: [...new Set([...Object.keys(raw), ...Object.keys(heard()), ...await shelf('readonly', s => s.getAllKeys()).catch(() => [])])] }), view: () => ({ view: result?.view ?? null }), estimate: ({ patch }) => ({ estimate: guess(fromHex(patch)) }), search: look,
   async upload(file) {
     const text = await file.text(); let m; try { m = JSON.parse(text); } catch { throw new Error(/\.wav$/i.test(file.name) ? 'Ese archivo es un gabinete (IR), no un ampli. Elige una captura .nam.' : 'Ese archivo no es una captura NAM (.nam).'); }
     extract(m); const key = 'telefono/' + file.name.replaceAll('/', ' '), all = heard(); delete all[key]; keepSafe('capturas', all); raw[key] = text; await shelf('readwrite', s => s.put(text, key)).catch(() => {}); return { key };
