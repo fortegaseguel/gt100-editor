@@ -208,6 +208,6 @@ export function watchAmp() {
   p.addEventListener('change', e => {
     const x = e.target; if (x.id === 'cap') { form.key = x.value; keep(); redraw(); } if (x.id === 'useeq') { form.eq = x.checked; relook(); } if (x.dataset.boost) redraw();
     if (x.id === 'profile' && x.files[0]) attempt(() => useProfile(x.files[0]));
-    if (x.id === 'upload' && x.files[0]) attempt(async () => { let first = '', n = 0; const bad = []; for (const f of x.files) { try { const r = await api('upload?name=' + encodeURIComponent(f.name), f); first ||= r.key; n++; } catch (e) { bad.push(`${f.name}: ${e.message}`); } } await loadFiles(); if (first) form.key = first; keep(); redraw(); if (bad.length && !n) throw new Error(bad[0]); toast(`${n === 1 ? 'Captura cargada' : `${n} capturas cargadas`}. Escúchalas y, cuando elijas una, pulsa Buscar opciones.${bad.length ? ` ${bad.length} con error: ${bad[0]}` : ''}`); });
+    if (x.id === 'upload' && x.files[0]) attempt(async () => { let first = '', n = 0; const bad = []; for (const f of x.files) { try { const r = await api('upload?name=' + encodeURIComponent(f.name), f); first ||= r.key; n++; } catch (e) { bad.push(`${f.name}: ${e.message}`); } } await loadFiles(); if (first) form.key = first; keep(); redraw(); if (bad.length && !n) throw new Error(bad[0]); toast(`${n === 1 ? 'Captura cargada' : `${n} capturas cargadas`}. Escúchalas y, cuando elijas una, pulsa Emular esta captura.${bad.length ? ` ${bad.length} con error: ${bad[0]}` : ''}`); });
   });
 }

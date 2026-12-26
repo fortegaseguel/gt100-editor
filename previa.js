@@ -6,7 +6,13 @@ const SR = 48000, LOOPS = [['celestial', 'Limpia'], ['pop-punk', 'Rítmica'], ['
 const P = { key: null, loop: 'celestial', cab: 'auto', vol: 80, dry: false, playing: false, busy: null, error: '' };
 try { Object.assign(P, JSON.parse(localStorage.previa || '{}'), { key: null, dry: false, playing: false }); } catch {}
 const keep = () => { try { localStorage.previa = JSON.stringify({ loop: P.loop, cab: P.cab, vol: P.vol }); } catch {} };
-let files = [], chosen = '', short = f => f, onUse = () => {};
+let files = [], chosen = '', short = f => f, onUse = () => {}, query = '', onlyFav = false;
+// Favoritas: se guardan en este equipo, por clave de captura.
+let favs; try { favs = new Set(JSON.parse(localStorage.favoritas || '[]')); } catch { favs = new Set(); }
+const saveFavs = () => { try { localStorage.favoritas = JSON.stringify([...favs]); } catch {} };
+const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Las capturas que muestra la lista: busca por nombre y, si pides, solo favoritas. */
+const shownList = () => { const w = norm(query).split(/\s+/).filter(Boolean); return files.filter(f => (!onlyFav || favs.has(f)) && w.every(x => norm(short(f)).includes(x))); };
 const now = () => P.key && files.includes(P.key) ? P.key : chosen;
 
 // ---- motor: un worker; cada captura se procesa una vez por loop y queda guardada en memoria
@@ -102,26 +108,36 @@ const stateText = () => P.error ? `✕ ${P.error}` : P.dry ? '♪ Suena la guita
 export function previaHtml(list, selected, name) {
   files = list || []; short = name; if (!files.length) return '';
   if (selected !== chosen) { chosen = selected; P.key = null; P.error = ''; if (P.playing) queueMicrotask(() => { swap(); render(); }); }
-  const k = now(), other = k !== chosen, n = files.length;
+  const k = now(), fav = favs.has(k), nf = [...favs].filter(f => files.includes(f)).length;
   return `<section class="group previa" id="previa"><h3>Escuchar la captura</h3><p class="note">Suena en este equipo, con una guitarra grabada, para que sepas más o menos qué esperar. No es la GT-100 ni tu guitarra.</p>
-    <div class="pvname">${n > 1 ? `<button data-pv="prev" aria-label="Captura anterior">◀</button>` : ''}<b>${esc(name(k))}</b>${n > 1 ? `<button data-pv="next" aria-label="Captura siguiente">▶</button>` : ''}</div>
-    <div class="form"><button class="main" data-pv="play" aria-pressed="${P.playing}">${P.playing ? '■ Detener' : '▶ Escuchar'}</button><button data-pv="dry" aria-pressed="${P.dry}">${P.dry ? '✓ ' : ''}Guitarra sola</button>${other ? `<button data-pv="use">Buscar ajustes para esta</button>` : ''}</div>
+    <div class="pvname">${files.length > 1 ? `<button data-pv="prev" aria-label="Captura anterior">◀</button>` : ''}<b>${esc(name(k))}</b><button class="pvstar" data-pv="fav" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de favoritas' : 'Marcar como favorita'}">${fav ? '★ Favorita' : '☆ Favorita'}</button>${files.length > 1 ? `<button data-pv="next" aria-label="Captura siguiente">▶</button>` : ''}</div>
+    <div class="form"><button class="main" data-pv="play" aria-pressed="${P.playing}">${P.playing ? '■ Detener' : '▶ Escuchar'}</button><button data-pv="dry" aria-pressed="${P.dry}">${P.dry ? '✓ ' : ''}Guitarra sola</button></div>
+    <button class="main pvemular" data-pv="use">Emular esta captura</button>
     <p class="note pvstate" role="status" id="pvstate">${esc(stateText())}</p>
     <div class="ctl fit"><span>Guitarra</span><div class="seg" role="radiogroup" aria-label="Guitarra grabada">${LOOPS.map(([id, t]) => `<button role="radio" aria-checked="${P.loop === id}" data-pvloop="${id}">${t}</button>`).join('')}</div></div>
     <div class="ctl fit"><span>Gabinete</span><div class="seg" role="radiogroup" aria-label="Gabinete">${CABS.map(([id, t]) => `<button role="radio" aria-checked="${P.cab === id}" data-pvcab="${id}">${t}</button>`).join('')}</div></div>
-    <label class="ctl pvvol"><span>Volumen de la muestra: <output>${P.vol} %</output></span><input type="range" id="pvvol" min="0" max="100" value="${P.vol}"></label></section>`;
+    <label class="ctl pvvol"><span>Volumen de la muestra: <output>${P.vol} %</output></span><input type="range" id="pvvol" min="0" max="100" value="${P.vol}"></label>
+    ${files.length > 1 ? `<div class="pvlib"><h4>Tus capturas</h4><div class="pvfind"><input type="search" id="pvq" placeholder="Buscar por nombre" aria-label="Buscar capturas por nombre" value="${esc(query)}"><div class="seg" role="radiogroup" aria-label="Qué capturas mostrar"><button role="radio" aria-checked="${!onlyFav}" data-pvfav="0">Todas (${files.length})</button><button role="radio" aria-checked="${onlyFav}" data-pvfav="1">★ Favoritas (${nf})</button></div></div><div id="pvlist" role="listbox" aria-label="Capturas">${listHtml()}</div></div>` : ''}</section>`;
+}
+function listHtml() {
+  const l = shownList(), k = now();
+  if (!l.length) return `<p class="note">${onlyFav && !favs.size ? 'Todavía no marcas favoritas. Toca ☆ Favorita en la captura que suena.' : 'Ninguna captura coincide.'}</p>`;
+  return l.map(f => `<button role="option" aria-selected="${f === k}" data-pvpick="${esc(f)}"><span class="pvmark" aria-hidden="true">${f === k ? '▶' : ''}</span><span class="pvn">${esc(short(f))}</span>${favs.has(f) ? '<span class="pvf">★<span class="vh"> favorita</span></span>' : ''}</button>`).join('');
 }
 function paint() { const b = $('#previa'); if (!b) return; const s = $('#pvstate'); if (s) s.textContent = stateText(); const p = b.querySelector('[data-pv=play]'); if (p) { p.textContent = P.playing ? '■ Detener' : '▶ Escuchar'; p.setAttribute('aria-pressed', P.playing); } }
-const redraw = () => { const b = $('#previa'); if (b) b.outerHTML = previaHtml(files, chosen, short); };
+const redraw = () => { const b = $('#previa'); if (!b) return; const top = $('#pvlist')?.scrollTop; b.outerHTML = previaHtml(files, chosen, short); const l = $('#pvlist'); if (l && top) l.scrollTop = top; };
 export function watchPrevia(panel, use) {
   onUse = use;
   panel.addEventListener('click', e => {
-    const b = e.target.closest('[data-pv],[data-pvloop],[data-pvcab]'); if (!b) return; const d = b.dataset;
+    const b = e.target.closest('[data-pv],[data-pvloop],[data-pvcab],[data-pvfav],[data-pvpick]'); if (!b) return; const d = b.dataset;
     if (d.pv === 'play') play(); if (d.pv === 'dry') { P.dry = !P.dry; redraw(); swap(); }
-    if (d.pv === 'prev' || d.pv === 'next') { const i = files.indexOf(now()), n = files.length; P.key = files[(i + (d.pv === 'next' ? 1 : -1) + n) % n]; P.error = ''; redraw(); if (P.playing) { swap(); render(); } }
+    if (d.pv === 'prev' || d.pv === 'next') { const l = shownList().length ? shownList() : files, i = l.indexOf(now()), n = l.length; P.key = l[i < 0 ? 0 : (i + (d.pv === 'next' ? 1 : -1) + n) % n]; P.error = ''; redraw(); if (P.playing) { swap(); render(); } }
+    if (d.pv === 'fav') { const k = now(); favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); redraw(); }
+    if (d.pvfav) { onlyFav = d.pvfav === '1'; redraw(); }
+    if (d.pvpick) { P.key = d.pvpick; P.error = ''; redraw(); if (P.playing) { swap(); render(); } }
     if (d.pv === 'use') { const k = now(); P.key = null; onUse(k); }
     if (d.pvloop) { P.loop = d.pvloop; keep(); t0 = null; if (P.playing && !pcm.has(want())) { stopSrc(); P.busy = 0; } redraw(); if (P.playing) loopAt(P.loop, SR).then(() => { swap(); render(); }); }
     if (d.pvcab) { P.cab = d.pvcab; keep(); cab(); redraw(); }
   });
-  panel.addEventListener('input', e => { if (e.target.id !== 'pvvol') return; P.vol = +e.target.value; e.target.previousElementSibling.querySelector('output').textContent = `${P.vol} %`; keep(); level(); });
+  panel.addEventListener('input', e => { if (e.target.id === 'pvq') { query = e.target.value; const l = $('#pvlist'); if (l) l.innerHTML = listHtml(); return; } if (e.target.id !== 'pvvol') return; P.vol = +e.target.value; e.target.previousElementSibling.querySelector('output').textContent = `${P.vol} %`; keep(); level(); });
 }
