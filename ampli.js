@@ -61,7 +61,7 @@ const job = () => S.status.job, running = k => job() && !job().done && (!k || jo
 const short = f => f.split('/').slice(1).join('/').replace(/\.(nam|wav)$/i, ''), DEST = [['ANY', 'Automático'], ['A', 'Solo canal A'], ['B', 'Solo canal B'], ['AB', 'Mezcla A + B']];
 function nam() {
   const v = S.view, j = job(), busy = running(), mine = v && v.capture === form.key, some = files?.length;
-  return `<div class="form load"><label class="file ${some ? '' : 'main'}">${icon('plus', 18)} Cargar captura<input type="file" id="upload" accept="${LOCAL ? FILES : '.nam'}" ${busy ? 'disabled' : ''} aria-label="Cargar una captura NAM"></label>${some ? `<label class="ctl wide"><span>Captura NAM</span><select id="cap" ${busy ? 'disabled' : ''}>${files.map(f => `<option value="${esc(f)}" ${f === form.key ? 'selected' : ''}>${esc(short(f))}</option>`).join('')}</select></label>` : ''}</div>${some ? previaHtml(files, form.key, short) : ''}
+  return `<div class="form load"><label class="file ${some ? '' : 'main'}">${icon('plus', 18)} Cargar capturas<input type="file" id="upload" multiple accept="${LOCAL ? FILES : '.nam'}" ${busy ? 'disabled' : ''} aria-label="Cargar capturas NAM"></label>${some ? `<label class="ctl wide"><span>Captura NAM</span><select id="cap" ${busy ? 'disabled' : ''}>${files.map(f => `<option value="${esc(f)}" ${f === form.key ? 'selected' : ''}>${esc(short(f))}</option>`).join('')}</select></label>` : ''}</div>${some ? previaHtml(files, form.key, short) : ''}
     ${some ? '' : `<p class="note">${files === null ? 'Buscando tus capturas...' : 'Carga una captura .nam (por ejemplo, de TONE3000). La app la escucha y te propone los dos ajustes de la GT-100 que más se le parecen.'}${LOCAL ? ' La captura no sale de este teléfono.' : ''}</p>`}
     ${j && (busy || j.error) ? `<div class="job" role="status"><b>${esc(j.error || j.text)}</b>${busy ? `<progress max="1" ${j.progress ? `value="${j.progress}"` : ''}></progress>${j.kind === 'medir' ? `<button id="stopjob">Detener</button>` : ''}` : ''}</div>` : ''}
     ${mine ? `${change && !busy ? `<p class="change" role="status">${esc(change)}</p>` : ''}${busy ? '<p class="note">Lo de abajo es el resultado anterior. Se actualiza al terminar.</p>' : ''}<div class="${busy ? 'stale' : ''}">${results(v, busy, S.status.readOnly)}</div>` : ''}${some ? tuning(busy, mine) : ''}`;
@@ -70,7 +70,7 @@ const eqSwitch = dis => `<div class="eqrow"><label class="switch"><input type="c
 /** Dónde y cómo buscar. Cambiar algo aquí vuelve a buscar. */
 function tuning(busy, mine) {
   const dis = busy ? 'disabled' : '', p = LOCAL ? S.status.profile : null;
-  return `<section class="group"><h3>Cómo imitar la captura</h3><p class="note">Cada cambio de aquí vuelve a calcular las dos opciones.</p><div class="form"><div class="ctl fit"><span>Canales del ampli que puede usar</span><div class="seg" role="radiogroup" aria-label="Canales del ampli que puede usar">${DEST.map(([k, t]) => `<button role="radio" aria-checked="${form.dest === k}" data-dest="${k}" ${dis}>${t}</button>`).join('')}</div></div></div>${mine ? '' : eqSwitch(dis)}<p class="note">Automático prueba un ampli solo y mezclas, y deja lo más parecido.</p>
+  return `<section class="group"><h3>Cómo imitar la captura</h3><p class="note">Elige la captura, ajusta esto y pulsa Buscar opciones. Cuando ya hay opciones, cada cambio de aquí las vuelve a calcular.</p><div class="form"><div class="ctl fit"><span>Canales del ampli que puede usar</span><div class="seg" role="radiogroup" aria-label="Canales del ampli que puede usar">${DEST.map(([k, t]) => `<button role="radio" aria-checked="${form.dest === k}" data-dest="${k}" ${dis}>${t}</button>`).join('')}</div></div></div>${mine ? '' : eqSwitch(dis)}<p class="note">Automático prueba un ampli solo y mezclas, y deja lo más parecido.</p>
     ${LOCAL ? `<details data-more="Mi GT-100"><summary>Mediciones de mi GT-100</summary><p class="note">${p ? `En uso: ${esc(p)}.` : 'Sin mediciones: el match se calcula con un modelo aproximado de la GT-100. Con el perfil de tu pedalera es más fiel.'}</p><div class="form"><label class="file">${p ? 'Cambiar perfil' : 'Cargar perfil'}<input type="file" id="profile" accept="${FILES}" aria-label="Cargar el perfil de calibración" ${dis}></label>${p ? `<button id="noprofile" ${dis}>Quitar</button>` : ''}</div></details>` : ''}
     <div class="form"><button id="search" class="${mine ? '' : 'main'}" ${busy || !form.key ? 'disabled' : ''}>${mine ? 'Buscar de nuevo' : 'Buscar opciones'}</button>${LOCAL ? `<button id="forget" ${dis}>Quitar esta captura</button>` : ''}</div></section>`;
 }
@@ -175,12 +175,13 @@ export function watchAmp() {
   const p = $('#panel'), redraw = () => changed('panel');
   const look = b => { if (!form.key) return redraw(); return attempt(async () => { keep(); const was = S.view?.capture === form.key ? { key: form.key, match: S.view.options[0].match, eq: S.view.eq, profile: usedProfile } : null; const again = heard !== null && base !== null; await api('search', form); replay = again; before = was; usedProfile = S.status.profile; change = ''; S.status.job = { kind: 'buscar', text: 'Preparando...', done: false }; redraw(); }, b); };
   research = look;
+  const relook = b => S.view?.capture === form.key ? look(b) : (keep(), redraw());
   watchPrevia(p, k => { form.key = k; look(); });
   p.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || ear && b.id !== 'earstop') return; const d = b.dataset;
     if (d.tab) { tab = d.tab; quiet(); if (tab !== 'nam') stopPrevia(); redraw(); if (tab === 'nam' && !files) loadFiles().then(redraw); }
     if (d.side) edit({ 'DIVIDER: MODE': +(d.side === 'AB'), ...(d.side === 'AB' ? { 'PREAMP A: ON/OFF': 1, 'PREAMP B: ON/OFF': 1 } : { 'DIVIDER: CH SELECT': +(d.side === 'B'), [`PREAMP ${d.side}: ON/OFF`]: 1 }) });
-    if (d.dest) { form.dest = d.dest; look(b); } if (d.pick) { picked = +d.pick; redraw(); attempt(() => choose(picked)); } if (d.slot) { slotPick = d.slot; redraw(); if (heard !== null) attempt(() => choose(picked)); }
+    if (d.dest) { form.dest = d.dest; relook(b); } if (d.pick) { picked = +d.pick; redraw(); attempt(() => choose(picked)); } if (d.slot) { slotPick = d.slot; redraw(); if (heard !== null) attempt(() => choose(picked)); }
     if (b.id === 'level') match(); if (b.id === 'earstop') { ear.stop = true; b.disabled = true; }
     if (b.id === 'saved') { replace(toHex(JSON.parse(S.saved))); toast('Volviste al preset guardado en la pedalera.'); }
     if (b.id === 'bypass') { S.hear = S.hear ? null : bypassed(); sent = false; changed('hear'); }
@@ -205,8 +206,8 @@ export function watchAmp() {
     if (x.dataset.boost) { form.levels[x.dataset.boost] = +x.value; x.nextElementSibling.textContent = `${x.value > 0 ? '+' : ''}${x.value} dB`; keep(); slide(); }
   });
   p.addEventListener('change', e => {
-    const x = e.target; if (x.id === 'cap') { form.key = x.value; look(); } if (x.id === 'useeq') { form.eq = x.checked; look(); } if (x.dataset.boost) redraw();
+    const x = e.target; if (x.id === 'cap') { form.key = x.value; keep(); redraw(); } if (x.id === 'useeq') { form.eq = x.checked; relook(); } if (x.dataset.boost) redraw();
     if (x.id === 'profile' && x.files[0]) attempt(() => useProfile(x.files[0]));
-    if (x.id === 'upload' && x.files[0]) attempt(async () => { const r = await api('upload?name=' + encodeURIComponent(x.files[0].name), x.files[0]); await loadFiles(); form.key = r.key; await look(); });
+    if (x.id === 'upload' && x.files[0]) attempt(async () => { let first = '', n = 0; const bad = []; for (const f of x.files) { try { const r = await api('upload?name=' + encodeURIComponent(f.name), f); first ||= r.key; n++; } catch (e) { bad.push(`${f.name}: ${e.message}`); } } await loadFiles(); if (first) form.key = first; keep(); redraw(); if (bad.length && !n) throw new Error(bad[0]); toast(`${n === 1 ? 'Captura cargada' : `${n} capturas cargadas`}. Escúchalas y, cuando elijas una, pulsa Buscar opciones.${bad.length ? ` ${bad.length} con error: ${bad[0]}` : ''}`); });
   });
 }

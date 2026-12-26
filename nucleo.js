@@ -12,7 +12,7 @@ export const LOCAL = document.querySelector('meta[name=modo]')?.content === 'tel
 export const FILES = 'application/octet-stream,application/json,text/plain,.nam,.tsl,.syx';
 if (LOCAL && globalThis.showOpenFilePicker) document.addEventListener('click', async e => {
   const i = e.target; if (i.type !== 'file' || i.dataset.plain) return; e.preventDefault();
-  try { const [h] = await showOpenFilePicker(), d = new DataTransfer(); d.items.add(await h.getFile()); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); }
+  try { const hs = await showOpenFilePicker({ multiple: i.multiple }), d = new DataTransfer(); for (const h of hs) d.items.add(await h.getFile()); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); }
   catch (x) { if (x.name !== 'AbortError') { i.dataset.plain = 1; i.click(); } }
 });
 export const local = LOCAL ? import('./local.js') : null;
