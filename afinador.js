@@ -33,7 +33,7 @@ function wizard(step, pick = null, cc = pref?.cc ?? 80) {
   const frees = NS.filter(free); pick ??= frees.includes(pref?.n) ? pref.n : frees[0] ?? null;
   if (step === 2) {
     const d = dialog(`<h2>¿En cuál asignación lo dejo?</h2><p class="note">Elige una libre. Las ocupadas no se tocan.</p><div class="wnum tsel" role="radiogroup" aria-label="Asignación para el afinador">${NS.map(n => `<button type="button" role="radio" aria-checked="${n === pick}" data-n="${n}" ${free(n) ? '' : 'disabled'}><b>${n}</b> ${esc(what(n))}</button>`).join('')}</div>
-      ${frees.length ? '' : '<p class="warn">Las 8 asignaciones de este preset están ocupadas. Libera una en Pedales y asignaciones y vuelve a intentarlo.</p>'}
+      ${frees.length ? '' : '<p class="warn">Las 8 asignaciones de este preset están ocupadas. Libera una en CTL/EXP y vuelve a intentarlo.</p>'}
       <details><summary>Avanzado: número de controlador</summary><label class="ctl wide"><span>CC que envía la app (si tu controlador MIDI ya usa este número, elige otro)</span><select id="tcc">${CCS.map(c => `<option value="${c}" ${c === cc ? 'selected' : ''}>CC#${c}</option>`).join('')}</select></label></details>
       <div class="form end"><button data-back>Atrás</button><button class="main" data-go ${pick ? '' : 'disabled'}>Asignar</button></div>`);
     d.querySelector('.tsel').onclick = e => { const b = e.target.closest('[data-n]'); if (b) wizard(2, +b.dataset.n, +$('#tcc').value); };

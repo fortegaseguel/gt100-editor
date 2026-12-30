@@ -4,7 +4,7 @@ import { icon, BLOCKS, fxInfo } from './iconos.js';
 import { control } from './controles.js';
 import { info, switchOf, step, soloButton, soloBar } from './cadena.js';
 import { drawAmp } from './ampli.js';
-import { pedalBox, pedalCards } from './pedales.js';
+import { pedalBox, view, assignList, assignBack, assignTitle, footDetail, slotHead, paramOf, kept } from './pedales.js';
 
 const under = prefix => T.params.filter(p => p.path.startsWith(prefix + ': ')), leaf = p => p.path.split(': ').at(-1);
 const c = p => control(p.path), list = ps => `<div class="ctls">${ps.map(c).join('')}</div>`;
@@ -42,23 +42,39 @@ function drawPatch() {
     <div class="ctls"><label class="ctl wide"><span>Nombre (16 letras)</span><input id="pname" maxlength="16" value="${esc(patchName())}" autocomplete="off"></label>${['PATCH LEVEL', 'OUTPUT SELECT', 'MASTER BPM', 'MASTER KEY', 'MASTER BEAT', 'AMP CONTROL', 'PATCH CATEGORY'].map(k => control(k)).join('')}</div>
     ${section('EQ general del patch', under('MASTER EQ'))}${section('Volumen del pedal', under('FOOT VOLUME'))}`;
 }
-let assign = 1;
-function drawPedals() {
-  const k = 'ASSIGN' + assign, target = T.targetPaths[get(k + ': TARGET')], known = target && T.by[target], range = ['TARGET MIN', 'TARGET MAX'].map(n => {
-    if (!known || known.size === 2) return control(`${k}: ${n}`); const p = T.by[`${k}: ${n}`], v = get(p), fits = v >= known.lo && v <= known.hi;
-    return `<label class="ctl fit"><span>${n}</span><select data-p="${p.path}">${fits ? '' : `<option value="${v}" selected>código ${v}</option>`}${Array.from({ length: known.hi - known.lo + 1 }, (_, i) => `<option value="${known.lo + i}" ${v === known.lo + i ? 'selected' : ''}>${esc(show(known, known.lo + i))}</option>`).join('')}</select></label>`;
+/** Todos los destinos que ofrece la pedalera para una asignación, agrupados por bloque, con los nombres de la pedalera. */
+const GROUP = { COMP: 'Compresor', 'OD/DS': 'Overdrive / distorsión', PREAMP: 'Ampli', DIVIDER: 'Ampli', MIXER: 'Ampli', NS1: 'Noise suppressor', NS2: 'Noise suppressor', EQ: 'Ecualizador', FX1: 'FX1', FX2: 'FX2', DELAY: 'Delay', CHORUS: 'Chorus', REVERB: 'Reverb', 'PEDAL FX': 'Pedal FX', PEDAL: 'Pedal FX', 'FOOT VOLUME': 'Volumen del pedal', FV: 'Volumen del pedal', 'SEND/RETURN': 'Send / Return', 'S/R': 'Send / Return', ACCEL: 'Accel', 'ACCEL FX': 'Accel', 'PHRASE LOOP': 'Phrase Loop', AMP: 'Ampli', MASTER: 'General del patch', 'BPM/KEY': 'General del patch', TUNER: 'General del patch', MANUAL: 'General del patch', TAP: 'General del patch', MIDI: 'General del patch', PATCH: 'General del patch' };
+const groupOf = i => { const p = T.targetPaths[i], name = T.targets[i]; const head = p ? p.split(': ')[0] : name.split(':')[0]; const key = Object.keys(GROUP).find(g => head === g || head.startsWith(g + ' ')) ?? head.split(' ')[0]; return GROUP[key] ?? key; };
+function targetSelect(k) {
+  const now = get(k + ': TARGET'), groups = new Map();
+  T.targets.forEach((name, i) => { if (!name || /reserved/i.test(name)) return; const g = groupOf(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(i); });
+  const known = groups.size && [...groups.values()].some(l => l.includes(now));
+  return `<label class="ctl wide"><span>Qué cambia</span><select data-target-of="${k}">${known ? '' : `<option value="${now}" selected>código ${now}</option>`}${[...groups].map(([g, l]) => `<optgroup label="${esc(g)}">${l.map(i => `<option value="${i}" ${i === now ? 'selected' : ''}>${esc(T.targets[i])}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
+}
+/** Al cambiar el destino, el rango parte del valor actual de ese ajuste. */
+function setTarget(k, t) {
+  const p = paramOf(t), q = p && T.by[p], out = { [k + ': TARGET']: t };
+  if (q) { const now = get(p), span = q.hi - q.lo, step = q.enum ? 1 : Math.ceil(span / 4); out[k + ': TARGET MIN'] = now; out[k + ': TARGET MAX'] = span === 1 ? q.lo + q.hi - now : now + step <= q.hi ? now + step : q.lo; }
+  edit(out);
+}
+function drawAssign(n) {
+  const k = 'ASSIGN' + n, target = paramOf(get(k + ': TARGET')), known = target && T.by[target], range = ['TARGET MIN', 'TARGET MAX'].map(m => {
+    if (!known || known.size === 2) return control(`${k}: ${m}`); const p = T.by[`${k}: ${m}`], v = get(p), fits = v >= known.lo && v <= known.hi;
+    return `<label class="ctl fit"><span>${m}</span><select data-p="${p.path}">${fits ? '' : `<option value="${v}" selected>código ${v}</option>`}${Array.from({ length: known.hi - known.lo + 1 }, (_, i) => `<option value="${known.lo + i}" ${v === known.lo + i ? 'selected' : ''}>${esc(show(known, known.lo + i))}</option>`).join('')}</select></label>`;
   }).join('');
-  const rest = under(k).filter(p => !['ON/OFF', 'TARGET', 'TARGET MIN', 'TARGET MAX'].includes(leaf(p)) && !(leaf(p).startsWith('INT PDL') && word(k + ': SOURCE') !== 'INT PEDAL') && !(leaf(p).startsWith('WAVE') && word(k + ': SOURCE') !== 'WAVE PEDAL'));
-  return `<div class="head k-util"><span class="pic">${icon('pedal', 30)}</span><h2>Pedales y asignaciones</h2></div>
-    ${pedalCards()}
-    <details data-more="Avanzado pedales"><summary>Todos los ajustes de pedales y asignaciones</summary>
-    ${[['Pedal de expresión', 'CTL/EXP: EXP'], ['Interruptor del pedal de expresión', 'CTL/EXP: EXP SW'], ['Pedal ACCEL / CTL', 'CTL/EXP: ACCEL/CTL'], ['Pedal externo CTL 1', 'CTL/EXP: SUB CTL1'], ['Pedal externo CTL 2', 'CTL/EXP: SUB CTL2'], ['Pedal de expresión externo', 'CTL/EXP: SUB EXP']].map(([t, p]) => section(t, under(p))).join('')}
-    <section class="group"><h3>Asignaciones</h3><div class="seg tabs" role="tablist">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<button role="tab" aria-selected="${i === assign}" data-assign="${i}">${i}${get(`ASSIGN${i}: ON/OFF`) ? ' <small>ON</small>' : ''}</button>`).join('')}</div>
-    <div class="ctls">${control(k + ': ON/OFF')}${control(k + ': TARGET', 'Qué cambia')}${range}${rest.map(c).join('')}</div></section>
+  const rest = under(k).filter(p => !['ON/OFF', 'TARGET', 'TARGET MIN', 'TARGET MAX', 'SOURCE'].includes(leaf(p)) && !(leaf(p).startsWith('INT PDL') && word(k + ': SOURCE') !== 'INT PEDAL') && !(leaf(p).startsWith('WAVE') && word(k + ': SOURCE') !== 'WAVE PEDAL'));
+  return `${slotHead(n)}<section class="group"><h3>Ajustes</h3><fieldset class="plain" ${kept().includes(n) ? 'disabled' : ''}><div class="ctls">${control(k + ': ON/OFF')}${control(k + ': SOURCE', 'Qué la activa')}${targetSelect(k)}${range}${rest.map(c).join('')}</div></fieldset></section>`;
+}
+function drawPedals() {
+  const v = view(), head = `<div class="head k-util"><span class="pic">${icon('pedal', 30)}</span><h2>${esc(assignTitle())}</h2></div>${assignBack()}`;
+  if (v && /^a\d$/.test(v)) return head + drawAssign(+v.slice(1));
+  if (v) return head + footDetail(control);
+  return head + assignList() + `<details data-more="Avanzado pedales"><summary>Ajustes de los pedales de expresión y modo manual</summary>
+    ${[['Pedal de expresión', 'CTL/EXP: EXP'], ['Interruptor del pedal de expresión', 'CTL/EXP: EXP SW'], ['Pedal ACCEL / CTL', 'CTL/EXP: ACCEL/CTL'], ['SUB CTL 1', 'CTL/EXP: SUB CTL1'], ['SUB CTL 2', 'CTL/EXP: SUB CTL2'], ['Pedal de expresión externo', 'CTL/EXP: SUB EXP']].map(([t, p]) => section(t, under(p))).join('')}
     ${more('Modo manual: función de cada pedal', list(under('MANUAL MODE')))}${section('Nivel de entrada para asignaciones', under('ASSIGN COMMON'))}</details>`;
 }
 
-const opened = new Set(), key = el => el?.dataset && ['p', 'v', 'assign', 'step', 'tab', 'pedal', 'block', 'keep', 'pmode', 'of'].map(k => el.dataset[k] ?? '').join('|') + (el.id || '');
+const opened = new Set(), key = el => el?.dataset && ['p', 'v', 'sub', 'step', 'tab', 'pedal', 'block', 'keep', 'pmode', 'of', 'unlink'].map(k => el.dataset[k] ?? '').join('|') + (el.id || '');
 export function drawPanel() {
   const el = $('#panel'), act = el.contains(document.activeElement) ? key(document.activeElement) : null, y = scrollY;
   el.innerHTML = `<div class="card">${S.selected === 'amp' ? drawAmp() : S.selected === 'patch' ? drawPatch() : S.selected === 'pedals' ? drawPedals() : drawBlock(S.selected)}</div>`;
@@ -67,7 +83,7 @@ export function drawPanel() {
   scrollTo(0, y);
 }
 export function watchPanel() {
-  $('#panel').addEventListener('click', e => { const s = e.target.closest('[data-step]'), a = e.target.closest('[data-assign]'); if (s) step(s.dataset.what, +s.dataset.step); if (a) { assign = +a.dataset.assign; drawPanel(); } });
-  $('#panel').addEventListener('change', e => { if (e.target.id === 'pname') setName(e.target.value); });
+  $('#panel').addEventListener('click', e => { const s = e.target.closest('[data-step]'); if (s) step(s.dataset.what, +s.dataset.step); });
+  $('#panel').addEventListener('change', e => { if (e.target.id === 'pname') setName(e.target.value); if (e.target.dataset.targetOf) setTarget(e.target.dataset.targetOf, +e.target.value); });
 }
 export { more, section, under };

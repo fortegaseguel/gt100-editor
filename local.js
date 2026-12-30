@@ -140,6 +140,8 @@ const A = {
   },
   feet: () => pedal.feet(), obey: ({ foot, on }) => pedal.obey(foot, !!on),
   names: () => ({ names, done: !scanning }), blank: () => ({ patch: T.blank, name: 'NUEVO' }),
+  /** La pedalera pasa a ese preset (como al pisar), y la app sabe que lo que suena es justo eso. */
+  async select({ slot, patch }) { if (!link) return { moved: false }; await pedal.select(slot); await new Promise(r => setTimeout(r, 250)); const m = whole(fromHex(patch)); found = slot; sounding = null; live = { ...m }; pedal.current = nameOf(m).padEnd(16); return { moved: true }; },
   async test({ patch, slot = null }) { const m = whole(fromHex(patch)), changed = await pedal.test(m); live = { ...m }; found = slot; sounding = null; return { changed }; },
   async undo() { const m = await pedal.undoTest(); live = { ...m }; sounding = m; found = await locate(m); return { name: nameOf(m) }; },
 /** En vivo: manda solo lo que cambió. Si cambió mucho, como al pasar de preset, manda las páginas completas. */
@@ -148,7 +150,10 @@ const A = {
     pedal.before ??= { ...live }; if (d.length > 60) { const ps = new Set(d.map(k => k >> 8)); d = Object.keys(m).map(Number).filter(k => ps.has(k >> 8)); }
     try { await pedal.tweak(m, d); } catch (e) { live = null; throw e; } if (nameOf(live) !== nameOf(m)) { found = slot; sounding = null; } live = { ...live, ...m }; pedal.current = nameOf(m).padEnd(16); return { changed: d.length };
   },
-  async write({ slot, patch, expected }) { const m = whole(fromHex(patch)); let file; try { await pedal.write(slot, m, expected, old => file = backup(slot, old)); } catch (e) { if (e.page) names[slot] = { name: nameOf(e.page), amp: ampOf(e.page) }; throw e; } names[slot] = { name: nameOf(m), amp: ampOf(m) }; pages[slot] = Object.fromEntries(Object.entries(m).filter(([k]) => k < 128)); remember(slot, toHex(m)); return { place: place(slot), backup: file }; },
+  async write({ slot, patch, expected }) { const m = whole(fromHex(patch)); let file; try { await pedal.write(slot, m, expected, old => file = backup(slot, old)); } catch (e) { if (e.page) names[slot] = { name: nameOf(e.page), amp: ampOf(e.page) }; throw e; } names[slot] = { name: nameOf(m), amp: ampOf(m) }; pages[slot] = Object.fromEntries(Object.entries(m).filter(([k]) => k < 128)); remember(slot, toHex(m));
+    // Que la pedalera quede en el preset recién guardado (si no, sigue mostrando el número anterior aunque suene igual).
+    let moved = false; if (link) { try { await pedal.select(slot); await new Promise(r => setTimeout(r, 250)); found = slot; sounding = null; live = { ...m }; pedal.current = nameOf(m).padEnd(16); moved = true; } catch { /* queda guardado igual */ } }
+    return { place: place(slot), backup: file, moved }; },
   copies: async () => ({ slots: (await copies('readonly', s => s.getAllKeys()).catch(() => [])).map(Number) }),
   backups: () => ({ files: recall(key(), []).map(x => x.file) }), backup({ file }) { const x = recall(key(), []).find(x => x.file === file); if (!x) throw new Error('Ese respaldo no existe.'); return answer(whole(fromHex(x.patch))); },
   async export({ patch, format }) { const m = whole(fromHex(patch)); return new Response(format === 'tsl' ? toTsl(m) : toBytes(m)); },

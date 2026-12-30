@@ -41,6 +41,9 @@ export class Pedal {
 
   /** Envía un controlador (CC) por el canal en que escucha la GT-100 (SYSTEM: MIDI SETTING: RX CHANNEL, que solo se lee). */
   control(n, v) { return this.talk(async () => { if (this.rx == null) { const r = await this.ask([0, 2, 0, 0], 1); this.rx = r?.[0] ?? 0; } if (!this.link) throw new Error('Se cortó la conexión con la pedalera.'); await this.link.send([0xB0 | this.rx & 15, n & 127, v & 127]); }); }
+  /** Cambia el preset que suena, como al pisar en la pedalera: banco (CC0 = posición / 100, CC32 = 0) y Program Change (posición % 100).
+   *  Es la misma numeración que la GT-100 envía al cambiar de preset. No escribe nada en su memoria. */
+  select(slot) { return this.talk(async () => { if (this.rx == null) { const r = await this.ask([0, 2, 0, 0], 1); this.rx = r?.[0] ?? 0; } if (!this.link) throw new Error('Se cortó la conexión con la pedalera.'); const ch = this.rx & 15; await this.link.send([0xB0 | ch, 0, Math.floor(slot / 100)]); await this.link.send([0xB0 | ch, 32, 0]); await this.link.send([0xC0 | ch, slot % 100]); }); }
   async emit(command, address, data) {
     const slot = address[0] * 256 + address[1]; if (command !== ASK && !(command === SET && (slot === 0x6000 || (slot >= 0x1000 && slot <= 0x1147) || ofFeet(address, data)))) throw new Error('Escritura bloqueada: solo se permite el patch temporal, los patches U y el modo de los pedales.');
     if (!this.link) throw new Error('Se cortó la conexión con la pedalera.'); await this.link.send(sysex(command, address, data));

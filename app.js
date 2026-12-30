@@ -168,6 +168,7 @@ async function load() {
   try { while (target != null && from !== target) { from = target; ok = await api('read', { slot: from }); } } catch (e) { ok = null; toast(e.message, 'bad'); }
   loading = false; target = null;
   waiting = false;
+  if (ok && !ok.copy && !S.drafts[from] && LOCAL && S.live && S.status.connected) try { await api('select', { slot: from, patch: ok.patch }); } catch { /* si no cambia, En vivo lo carga igual */ }
   if (ok) { const mine = S.drafts[from]; replace(mine?.patch ?? ok.patch, mine ? { slot: from, base: ok.patch } : { slot: ok.slot ?? from, saved: true }); done(); toast(`Cargado: ${place(from)} ${mine ? patchName() + ', con tus cambios sin guardar' : ok.name}. ${ok.copy ? `Es la versión que la app recordaba (${when(ok.copy)}). Edítalo: al conectar la pedalera, grábalo con WRITE en ${place(from)}.` : S.live ? 'Ya suena en la pedalera.' : 'Para oírlo, pulsa Probar.'}`); if (!ok.copy) copied.add(from); } else { drawBar(); follow(); }
 }
 
@@ -221,7 +222,7 @@ function write(copy = false) {
   $('#wgo').onclick = e => attempt(async () => {
     const i = at(), from = S.slot; const title = plain($('#wname').value).trimEnd(); if (!title) throw new Error('Escribe un nombre para el preset.'); if (title !== patchName()) setName(title); const r = await api('write', { slot: i, patch: toHex(), expected: S.names[i].name });
     delete S.drafts[slotKey()]; delete S.drafts[i]; S.slot = i; waiting = false; S.names = (await api('names')).names; markSaved(); $('#dialog').close();
-    toast(mine && from !== i ? `Copiado como ${patchName()} en ${r.place} y comprobado. Ahora estás en la copia; ${place(from)} quedó como estaba. Lo que había en ${r.place} quedó en Respaldos.` : `Guardado como ${patchName()} en ${r.place} y comprobado. El anterior quedó en Respaldos.`);
+    toast((mine && from !== i ? `Copiado como ${patchName()} en ${r.place} y comprobado. Ahora estás en la copia; ${place(from)} quedó como estaba. Lo que había en ${r.place} quedó en Respaldos.` : `Guardado como ${patchName()} en ${r.place} y comprobado. El anterior quedó en Respaldos.`) + (r.moved && from !== i ? ` La pedalera quedó en ${r.place}.` : ''));
   }, e.target).then(() => $('#wtext') && $('#dialog').open && api('names').then(r => { S.names = r.names; draw(); }).catch(() => {}));
 }
 
